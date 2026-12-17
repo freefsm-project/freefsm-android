@@ -21,14 +21,22 @@ def shell(*args):
     return adb("shell", *args).decode().strip()
 
 
+def hierarchy():
+    time.sleep(1)
+    shell("uiautomator", "dump", "/sdcard/appearance.xml")
+    return ET.fromstring(shell("cat", "/sdcard/appearance.xml"))
+
+
 def launch():
     shell("am", "start", "-S", "-W", "-n", "org.freefsm.android.debug/org.freefsm.android.MainActivity")
+    account = hierarchy().find(".//node[@text='Account']")
+    if account is not None:
+        x, y, right, bottom = map(int, re.findall(r"\d+", account.get("bounds")))
+        tap(((x + right) // 2, (y + bottom) // 2))
 
 
 def check(choice, dark):
-    time.sleep(1)
-    shell("uiautomator", "dump", "/sdcard/appearance.xml")
-    root = ET.fromstring(shell("cat", "/sdcard/appearance.xml"))
+    root = hierarchy()
     targets = {}
     for label in ("System", "Light", "Dark"):
         node = root.find(f".//node[@text='{label}']")
