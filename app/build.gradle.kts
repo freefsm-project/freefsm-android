@@ -20,16 +20,24 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appClass"] = ".FreeFsmApplication"
     }
 
     buildTypes {
         debug {
-            applicationIdSuffix = if (providers.gradleProperty("recordsCheck").isPresent) {
+            applicationIdSuffix = if (providers.gradleProperty("schedulingCheck").isPresent) {
+                manifestPlaceholders["appClass"] = ".SchedulingFixture"
+                ".debug.scheduling"
+            } else if (providers.gradleProperty("recordsCheck").isPresent) {
                 ".debug.records"
             } else {
                 ".debug"
             }
         }
+    }
+
+    if (providers.gradleProperty("schedulingCheck").isPresent) {
+        sourceSets["debug"].kotlin.srcDir("src/schedulingCheck/java")
     }
 
     buildFeatures {
@@ -38,6 +46,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.work:work-runtime:2.12.0")
     implementation("androidx.room:room-runtime:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("net.zetetic:sqlcipher-android:4.22.0")

@@ -45,6 +45,23 @@ class BatchTest {
         }
     }
 
+    @Test fun manualBatchCannotBypassServerDelayButIndependentEditProceeds() = runBlocking {
+        PairingStore.create(context, pairing, byteArrayOf(1)).use { store ->
+            store.replaceConfirmed(listOf("a", "b").map { Confirmed(it, "Blue", "guard") }, "cursor")
+            val a = store.edit("a", "first")
+            outcomes[a] = Outcome.Transient(7_200_000)
+            store.submissions.runOnce(receiver, clock = { 0L })
+            val child = store.edit("a", "second")
+            val b = store.edit("b", "third")
+            outcomes.clear()
+            store.submissions.runOnce(receiver, manual = true, clock = { 7_199_999L })
+            assertEquals(listOf(a, b), batches.flatten().map { it.id })
+            store.submissions.runOnce(receiver, clock = { 7_200_000L })
+            assertEquals(listOf(a, child), batches.last().map { it.id })
+            assertFalse(store.submissions.hasOutstanding())
+        }
+    }
+
     @Test fun partialReplyRequiresLookupEvenWhenParentRejected() = runBlocking {
         PairingStore.create(context, pairing, byteArrayOf(1)).use { store ->
             store.replaceConfirmed(listOf("a", "b").map { Confirmed(it, "Blue", "guard") }, "cursor")

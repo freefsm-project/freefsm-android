@@ -19,8 +19,6 @@ internal interface SubmissionReceiver {
     suspend fun check(id: UUID): Outcome
 }
 
-internal enum class Outcome { Confirmed, SafeToRetry, Unknown, Rejected, Conflict, Blocked }
-
 /** Prepare without I/O. Measure the entire uncompressed JSON including framing,
  * excluding separate File streams. Send exactly the measured request. */
 internal class PreparedBatch(
@@ -44,12 +42,26 @@ internal interface BatchReceiver : SubmissionReceiver {
 
 internal data class Cancellation(val unsubmitted: Edit, val needsReview: List<Edit>)
 
+internal sealed interface Outcome {
+    data object Confirmed : Outcome
+    data object SafeToRetry : Outcome
+    data object Unknown : Outcome
+    data object Rejected : Outcome
+    data object Conflict : Outcome
+    data object Blocked : Outcome
+    data class Transient(val serverDelayMillis: Long = 0) : Outcome
+}
+
 internal class Submissions(private val pairing: UUID, private val database: PairingDatabase) {
     private val records = database.records()
+    private val policy = RetryPolicy()
+    fun nextRetry() = records.nextRetry(AUTOMATIC_LIMIT)
+    fun hasOutstanding() = records.hasOutstanding()
 
     // Foreground and WorkManager share the app process. A second store opening in that
     // process must not recover a live submission as if the process had died.
     private companion object {
+        const val AUTOMATIC_LIMIT = 10
         val active = ConcurrentHashMap.newKeySet<UUID>()
     }
 
@@ -79,11 +91,15 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
         }
     }
 
-    suspend fun runOnce(receiver: SubmissionReceiver) = withContext(Dispatchers.IO) {
+    suspend fun runOnce(
+        receiver: SubmissionReceiver,
+        manual: Boolean = false,
+        clock: () -> Long = System::currentTimeMillis,
+    ) = withContext(Dispatchers.IO) {
         exclusively {
             records.recover()
             if (receiver is BatchReceiver) {
-                ordered(receiver)
+                ordered(receiver, manual, clock)
                 return@exclusively
             }
             // One snapshot per pass: never spin on unknown outcomes or retry in this pass.
@@ -91,14 +107,14 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
             coroutineScope {
                 repeat(2) {
                     launch {
-                        while (isActive) attempt(ready.poll() ?: break, receiver)
+                        while (isActive) attempt(ready.poll() ?: break, receiver, manual, clock)
                     }
                 }
             }
         }
     }
 
-    private suspend fun ordered(receiver: BatchReceiver) {
+    private suspend fun ordered(receiver: BatchReceiver, manual: Boolean, clock: () -> Long) {
         var batch = emptyList<Edit>()
         var request: PreparedBatch? = null
         suspend fun flush() {
@@ -108,7 +124,7 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
                 if (!prepared.fits) break
                 val remaining = claim(batch)
                 if (remaining == batch) {
-                    send(batch, prepared)
+                    send(batch, prepared, clock)
                     break
                 }
                 // Cancellation won the race. Never transmit the stale encoding.
@@ -122,10 +138,11 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
         for (edit in records.candidates()) {
             when (records.state(edit.id)) {
                 UNCERTAIN -> {
-                    attempt(edit, receiver)
+                    attempt(edit, receiver, manual, clock)
                     continue
                 }
-                PENDING, RETRY_WAIT -> Unit
+                RETRY_WAIT -> if (!due(edit.id, manual, clock)) continue
+                PENDING -> Unit
                 else -> continue
             }
             fun eligible() = edit.previous == null || batch.any { it.id == edit.previous } ||
@@ -163,7 +180,7 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
         remaining
     }
 
-    private suspend fun send(batch: List<Edit>, prepared: PreparedBatch) {
+    private suspend fun send(batch: List<Edit>, prepared: PreparedBatch, clock: () -> Long) {
         var outcomes = emptyMap<UUID, Outcome>()
         try {
             outcomes = prepared.send()
@@ -171,39 +188,56 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
             // Any number of the operations may have committed.
         } finally {
             database.runInTransaction {
-                batch.forEach { finish(it, outcomes[it.id] ?: Outcome.Unknown) }
+                batch.forEach { finish(it, outcomes[it.id] ?: Outcome.Unknown, clock, lookup = false) }
             }
         }
     }
 
-    private suspend fun attempt(edit: Edit, receiver: SubmissionReceiver) {
+    private fun due(id: UUID, manual: Boolean, clock: () -> Long): Boolean {
+        val retry = records.retry(id) ?: return true
+        return clock() >= retry.dueMillis && (manual || retry.failures < AUTOMATIC_LIMIT)
+    }
+
+    private suspend fun attempt(edit: Edit, receiver: SubmissionReceiver, manual: Boolean, clock: () -> Long) {
         val id = edit.id
+        if (!due(id, manual, clock)) return
         val prior = records.state(id)
         if (prior != UNCERTAIN && prior != PENDING && prior != RETRY_WAIT) return
         if (records.transition(id, prior, IN_FLIGHT) != 1) return
-        var outcome = Outcome.Unknown
+        var outcome: Outcome = Outcome.Unknown
         try {
             outcome = if (prior == UNCERTAIN) receiver.check(id) else receiver.submit(edit)
         } catch (_: IOException) {
             // A transport failure says nothing about whether the effect committed.
         } finally {
-            database.runInTransaction { finish(edit, outcome) }
+            database.runInTransaction { finish(edit, outcome, clock, lookup = prior == UNCERTAIN) }
         }
     }
 
-    private fun finish(edit: Edit, outcome: Outcome) {
+    private fun finish(edit: Edit, outcome: Outcome, clock: () -> Long, lookup: Boolean) {
         val id = edit.id
         val state = when (outcome) {
             Outcome.Unknown -> UNCERTAIN
-            Outcome.SafeToRetry -> if (edit.previous != null && records.state(edit.previous).stopsDescendants) {
-                BLOCKED
-            } else RETRY_WAIT
+            Outcome.SafeToRetry, is Outcome.Transient -> when {
+                lookup && outcome is Outcome.Transient -> UNCERTAIN
+                edit.previous != null && records.state(edit.previous).stopsDescendants -> BLOCKED
+                else -> RETRY_WAIT
+            }
             Outcome.Confirmed -> CONFIRMED
             Outcome.Rejected -> REJECTED
             Outcome.Conflict -> CONFLICT
             Outcome.Blocked -> BLOCKED
         }
         check(records.transition(id, IN_FLIGHT, state) == 1)
+        val transient = outcome as? Outcome.Transient
+        if (state != BLOCKED && (transient != null || (!lookup && outcome == Outcome.SafeToRetry))) {
+            val failures = ((records.retry(id)?.failures ?: 0) + 1).coerceAtMost(AUTOMATIC_LIMIT)
+            val delay = policy.delayMillis(failures, transient?.serverDelayMillis ?: 0)
+            val now = clock()
+            records.defer(RetryWindow(id, failures, now + minOf(delay, Long.MAX_VALUE - now)))
+        } else {
+            records.clearRetry(id)
+        }
         if (state == CONFIRMED) records.insert(CompletedReceipt(id, System.currentTimeMillis()))
         if (state.stopsDescendants) records.blockDescendants(id)
     }

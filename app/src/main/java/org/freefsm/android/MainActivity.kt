@@ -22,6 +22,16 @@ import org.freefsm.android.diagnostics.DiagnosticsButton
 class MainActivity : ComponentActivity() {
     private val settings by viewModels<AppearanceViewModel>()
 
+    override fun onStart() {
+        super.onStart()
+        (application as FreeFsmApplication).sync.opened()
+    }
+
+    override fun onStop() {
+        (application as FreeFsmApplication).sync.closed()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -50,6 +60,8 @@ class MainActivity : ComponentActivity() {
                         if (destination == Destination.Account) {
                             AppearanceSettings(appearance, settings::select)
                             DiagnosticsButton()
+                        } else if (destination == Destination.Sync) {
+                            SyncNow()
                         } else {
                             Text(stringResource(R.string.not_connected))
                         }

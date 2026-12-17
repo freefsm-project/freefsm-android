@@ -28,6 +28,9 @@ internal enum class SubmissionState {
 internal data class CompletedReceipt(@PrimaryKey val id: UUID, val completedAtMillis: Long)
 
 @Entity
+internal data class RetryWindow(@PrimaryKey val id: UUID, val failures: Int, val dueMillis: Long)
+
+@Entity
 internal class Checkpoint(val cursor: String, @PrimaryKey val singleton: Int = 1)
 
 /** One fictional text replacement. Its prerequisite is the prior pending edit, if any. */
@@ -74,6 +77,17 @@ internal interface Records {
     @Query("SELECT * FROM Pending WHERE state NOT IN ('CONFIRMED','CANCELLED')") fun pending(): List<Pending>
     @Query("SELECT * FROM CompletedReceipt") fun receipts(): List<CompletedReceipt>
     @Insert fun insert(receipt: CompletedReceipt)
+    @Upsert fun defer(window: RetryWindow)
+    @Query("SELECT * FROM RetryWindow WHERE id = :id") fun retry(id: UUID): RetryWindow?
+    @Query("DELETE FROM RetryWindow WHERE id = :id") fun clearRetry(id: UUID)
+    @Query("""
+        SELECT MIN(dueMillis) FROM RetryWindow JOIN Pending USING(id) JOIN Edit USING(id)
+        WHERE failures < :limit AND (state = 'UNCERTAIN' OR (state = 'RETRY_WAIT'
+            AND (previous IS NULL OR previous IN (SELECT id FROM Pending WHERE state = 'CONFIRMED'))))
+    """)
+    fun nextRetry(limit: Int): Long?
+    @Query("SELECT EXISTS(SELECT 1 FROM Pending WHERE state NOT IN ('CONFIRMED','CANCELLED'))")
+    fun hasOutstanding(): Boolean
     // Only trim evidence. The immutable operation and its submission state prevent replay.
     @Query("""
         DELETE FROM CompletedReceipt WHERE completedAtMillis < :cutoff
@@ -145,9 +159,11 @@ internal interface Records {
 }
 
 @Database(
-    entities = [Confirmed::class, Checkpoint::class, Pending::class, Edit::class, CompletedReceipt::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    entities = [Confirmed::class, Checkpoint::class, Pending::class, Edit::class, CompletedReceipt::class,
+        RetryWindow::class],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4)],
 )
 internal abstract class PairingDatabase : RoomDatabase() {
     abstract fun records(): Records

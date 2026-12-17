@@ -101,7 +101,7 @@ class PairingStoreTest {
         inject(id, "UPDATE Pending SET format = 1 WHERE format = 99")
         inject(id, "PRAGMA user_version = 99")
         assertThrows(IllegalStateException::class.java) { PairingStore.open(context, id).close() }
-        inject(id, "PRAGMA user_version = 3")
+        inject(id, "PRAGMA user_version = 4")
         PairingStore.open(context, id).use {
             assertArrayEquals(intent, it.read().pending.single().bytes)
             assertArrayEquals(credential, it.credential())
@@ -109,6 +109,7 @@ class PairingStoreTest {
     }
 
     private fun restoreVersionTwo(id: UUID) {
+        inject(id, "DROP TABLE RetryWindow")
         inject(id, "DROP TABLE CompletedReceipt")
         inject(id, "ALTER TABLE Pending DROP COLUMN state")
         inject(id, "UPDATE room_master_table SET identity_hash = 'eb1b29df408408caebb217eadb19adb2'")
