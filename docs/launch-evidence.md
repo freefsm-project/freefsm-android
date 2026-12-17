@@ -5,7 +5,7 @@
 2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · unpaired, local
 launch (no server). APK SHA-256 by run:
 
-- Local build and development phone: `ba75a9a75702ff25496ab222a06419092ce420709d8ccf98f84d413f865eac74`.
+- Local build and both physical phones: `ba75a9a75702ff25496ab222a06419092ce420709d8ccf98f84d413f865eac74`.
 - AOSP x86_64 emulators at `2ab9e06`: `9ea5741201ef4bf6bbd9b83b3e401750718acb7a7718abe16682dd596315c9f8`.
 
 | Scenario | Expected | Observed |
@@ -15,13 +15,19 @@ launch (no server). APK SHA-256 by run:
 | E: AOSP Android 11 / API 30 | `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards | Passed. Android rejected installation with `INSTALL_FAILED_OLDER_SDK`; the package was absent before and after (`PASS 30`). |
 | E: AOSP Android 12 / API 31 | Google-free install and visible launch | Passed. Strict package and account checks passed, installation returned `Success` and, despite `am start -W` reporting `Status: timeout`, the UI check found `FreeFSM` in the debug package (`FreeFSM visible`, `PASS 31`). |
 | E: AOSP Android 17 / API 37 (latest stable) | Google-free install and visible launch | Passed with KVM. Strict screening passed, installation returned `Success` and `MainActivity` cold-started in 565 ms (`Status: ok`). It held focus and the UI hierarchy showed `FreeFSM` in `org.freefsm.android.debug`. |
-| D: supported Google-free physical phone | Strict install and visible launch | Pending for the API 31 minimum build. Only the development phone was authorized. |
+| D: Pixel 9 Pro XL, Android 17 / API 37 | Google-free in-place update and visible launch | Passed. Installation returned `Success`, `MainActivity` started in 682 ms (`Status: ok`), and the UI hierarchy showed `FreeFSM` in `org.freefsm.android.debug`. |
+
+The Pixel 9 Pro XL had the historical API 34 minimum APK documented below.
+After verifying the installed APK hash, package name and matching signing
+certificate, we used `adb install --user "$user" -r` to preserve app data.
+The same foreground user passed the strict package and account checks before
+the update and after launch: no Play Services, Play Store, Google Services
+Framework, microG or Google account detected.
 
 **Emulator coverage is complete.** The API 37 KVM run (`kvm-evidence.log`,
 `kvm-check.log`, `ui1.xml`) reused the cached APK from the API 30 and 31
 checks (`matrix-2ab9e06.log`) without rebuilding. Its SHA-256 matched the
-emulator build above. The development phone used a different APK. The
-Google-free physical check remains pending for the API 31 minimum build.
+emulator build above. Both phones used the local build listed above.
 
 ### Software emulation without KVM
 
