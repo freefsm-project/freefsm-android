@@ -12,6 +12,7 @@ import androidx.room.Room
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.time.Duration
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -33,6 +34,11 @@ internal class PairingStore private constructor(
 
     fun credential() = secrets.recover("credential")
 
+    fun pruneReceipts(nowMillis: Long) {
+        val retention = Duration.ofDays(90).toMillis()
+        if (nowMillis >= retention) records.pruneReceipts(nowMillis - retention)
+    }
+
     fun savePending(id: UUID, bytes: ByteArray) = records.insert(Pending(id, INTENT_FORMAT, bytes))
 
     fun text(target: String): OfflineText = database.runInTransaction<OfflineText> {
@@ -47,7 +53,14 @@ internal class PairingStore private constructor(
             confirmed = edit == null || records.state(edit.id) == SubmissionState.CONFIRMED)
     }
 
-    fun save(id: UUID, change: OfflineText, beforeCommit: () -> Unit = {}): WriteResult = try {
+    fun save(
+        id: UUID,
+        change: OfflineText,
+        copies: List<DownloadCopy> = emptyList(),
+        beforeCommit: () -> Unit = {},
+    ): WriteResult = saveUnderPressure(copies) { commit(id, change, beforeCommit) }
+
+    private fun commit(id: UUID, change: OfflineText, beforeCommit: () -> Unit): WriteResult = try {
         database.runInTransaction<WriteResult> {
             val current = projection(change.target)
             if (current == null || current.checking || current.previous != change.previous ||
@@ -72,6 +85,7 @@ internal class PairingStore private constructor(
         records.clearConfirmed()
         records.insert(rows)
         records.advance(Checkpoint(cursor))
+        pruneReceipts(System.currentTimeMillis())
     }
 
     fun read(): LocalState = database.runInTransaction<LocalState> {

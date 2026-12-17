@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bash "$(dirname "$0")/check-submissions"
+pkg=org.freefsm.android.debug.records
+storage=org.freefsm.android.storage
+result=$(timeout 120 adb -s "${ANDROID_SERIAL:?}" shell am instrument -w \
+    -e class "$storage.StoragePressureTest" \
+    "$pkg.test/androidx.test.runner.AndroidJUnitRunner")
+echo "$result"
+grep -Fq 'OK (4 tests)' <<<"$result"

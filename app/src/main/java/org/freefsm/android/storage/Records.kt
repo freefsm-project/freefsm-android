@@ -70,6 +70,21 @@ internal interface Records {
     fun nextRetry(limit: Int): Long?
     @Query("SELECT EXISTS(SELECT 1 FROM Pending WHERE state != 'CONFIRMED')")
     fun hasOutstanding(): Boolean
+    // Only trim evidence. The immutable operation and its submission state prevent replay.
+    @Query("""
+        DELETE FROM CompletedReceipt WHERE completedAtMillis < :cutoff
+        AND id IN (SELECT id FROM Pending WHERE state = 'CONFIRMED')
+        AND id NOT IN (
+            WITH RECURSIVE needed(id) AS (
+                SELECT id FROM Pending WHERE state != 'CONFIRMED'
+                UNION
+                SELECT previous FROM Edit JOIN needed ON Edit.id = needed.id
+                WHERE previous IS NOT NULL
+            )
+            SELECT id FROM needed
+        )
+    """)
+    fun pruneReceipts(cutoff: Long)
     @Query("SELECT state FROM Pending WHERE id = :id") fun state(id: UUID): SubmissionState
     @Query("""
         SELECT EXISTS(SELECT 1 FROM Edit JOIN Pending USING(id)
