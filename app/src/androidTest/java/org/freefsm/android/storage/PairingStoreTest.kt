@@ -101,10 +101,37 @@ class PairingStoreTest {
         inject(id, "UPDATE Pending SET format = 1 WHERE format = 99")
         inject(id, "PRAGMA user_version = 99")
         assertThrows(IllegalStateException::class.java) { PairingStore.open(context, id).close() }
-        inject(id, "PRAGMA user_version = 2")
+        inject(id, "PRAGMA user_version = 3")
         PairingStore.open(context, id).use {
             assertArrayEquals(intent, it.read().pending.single().bytes)
             assertArrayEquals(credential, it.credential())
+        }
+    }
+
+    private fun restoreVersionTwo(id: UUID) {
+        inject(id, "DROP TABLE CompletedReceipt")
+        inject(id, "ALTER TABLE Pending DROP COLUMN state")
+        inject(id, "UPDATE room_master_table SET identity_hash = 'eb1b29df408408caebb217eadb19adb2'")
+        inject(id, "PRAGMA user_version = 2")
+    }
+
+    @Test fun versionTwoEditsStartPendingWithOriginalGuardsAndDependencies() {
+        val id = UUID.randomUUID()
+        val next = UUID.randomUUID()
+        PairingStore.create(context, id, credential).use {
+            it.replaceConfirmed(listOf(Confirmed("tile", "Blue", "original")), "cursor")
+            it.save(operation, it.text("tile").copy(content = "Green"))
+            it.save(next, it.text("tile").copy(content = "Red"))
+        }
+        restoreVersionTwo(id)
+        PairingStore.open(context, id).use {
+            val state = it.read()
+            assertTrue(state.receipts.isEmpty())
+            assertTrue(state.pending.all { row -> row.state == SubmissionState.PENDING })
+            assertEquals(mapOf(operation to "Green", next to "Red"),
+                state.pending.associate { row -> row.id to row.bytes.decodeToString() })
+            assertEquals(listOf(Edit(operation, "tile", "original", null, "Green"),
+                Edit(next, "tile", "original", operation, "Red")), state.edits)
         }
     }
 
@@ -115,7 +142,7 @@ class PairingStoreTest {
             it.replaceConfirmed(listOf(row), "cursor")
             it.savePending(operation, intent)
         }
-        // Restore the exported v1 layout: only the Edit table and its index were added in v2.
+        restoreVersionTwo(id)
         inject(id, "DROP TABLE Edit")
         inject(id, "UPDATE room_master_table SET identity_hash = '713cbdb99f9dd41bc6d40565be62625e'")
         inject(id, "PRAGMA user_version = 1")

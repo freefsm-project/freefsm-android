@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${ANDROID_SERIAL:?} =~ ^emulator-[0-9]+$ ]]
+bash "$(dirname "$0")/check-offline-save"
+package=org.freefsm.android.debug.records
+device() { timeout 120 adb -s "$ANDROID_SERIAL" "$@"; }
+run() {
+    local class=$1
+    shift
+    result=$(device shell am instrument -w -r -e class "org.freefsm.android.storage.$class" \
+        "$@" "$package.test/androidx.test.runner.AndroidJUnitRunner")
+    echo "$result"
+}
+run SubmissionTest
+grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$result"
+for boundary in before after; do
+    pairing=$(cat /proc/sys/kernel/random/uuid)
+    operation=$(cat /proc/sys/kernel/random/uuid)
+    echo "$boundary effect: $operation"
+    for phase in kill unknown lookup retry done; do
+        run SubmissionDeathTest -e pairing "$pairing" -e operation "$operation" \
+            -e boundary "$boundary" -e submissionPhase "$phase"
+        if [[ $phase == kill ]]; then
+            grep -Fq "boundary=$boundary" <<<"$result"
+            grep -Fq 'Process crashed' <<<"$result"
+        else
+            grep -Fq 'OK (1 test)' <<<"$result"
+        fi
+        device shell am force-stop "$package"
+    done
+done

@@ -7,6 +7,7 @@
     <string name="form_draft">Draft · Not submitted</string>
     <string name="form_unsaved">Unsaved changes</string>
     <string name="form_pending">Saved on device · Pending sync</string>
+    <string name="form_checking">Checking outcome</string>
     <string name="form_confirmed">Confirmed by server</string>
     <string name="form_close">Close</string>
     <string name="form_discard_question">Discard unsaved changes?</string>

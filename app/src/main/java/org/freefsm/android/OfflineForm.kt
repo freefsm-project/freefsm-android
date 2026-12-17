@@ -11,6 +11,8 @@ internal data class OfflineText(
     val revision: String,
     val previous: UUID?,
     val content: String,
+    val checking: Boolean = false,
+    val confirmed: Boolean = previous == null,
 )
 
 internal enum class WriteResult { Committed, Full, Stale, Failed }
@@ -23,7 +25,11 @@ internal fun offlineForm(
     var previous = initial.previous
     return FormViewModel(
         initial = mapOf(Unit to initial.content),
-        receipt = if (previous == null) FormReceipt.Confirmed else FormReceipt.Pending,
+        receipt = when {
+            initial.checking -> FormReceipt.Checking
+            initial.confirmed -> FormReceipt.Confirmed
+            else -> FormReceipt.Pending
+        },
     ) { values ->
         val id = UUID.randomUUID()
         val change = initial.copy(previous = previous, content = values.getValue(Unit))

@@ -73,12 +73,13 @@ fun <K> EditForm(
                     label = { Text(label) },
                     isError = error != null,
                     supportingText = if (error == null) null else { { Text(error) } },
-                    readOnly = form.saving,
+                    readOnly = form.saving || form.receipt == FormReceipt.Checking,
                 )
             }
         }
         val status = when {
             form.saving -> R.string.form_saving
+            form.receipt == FormReceipt.Checking -> R.string.form_checking
             form.draft -> R.string.form_draft
             form.dirty -> R.string.form_unsaved
             form.receipt == FormReceipt.Pending -> R.string.form_pending

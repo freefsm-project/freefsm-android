@@ -27,6 +27,7 @@ internal class PairingStore private constructor(
     private val passphrase: ByteArray,
 ) : AutoCloseable {
     private val records = database.records()
+    val submissions = Submissions(secrets.pairing, database)
 
     fun credential() = secrets.recover("credential")
 
@@ -40,13 +41,15 @@ internal class PairingStore private constructor(
         val confirmed = records.confirmed(target) ?: return null
         val edit = records.latest(target)
         return OfflineText(target, edit?.revision ?: confirmed.revision, edit?.id,
-            edit?.content ?: confirmed.content)
+            edit?.content ?: confirmed.content, checking = records.checking(target),
+            confirmed = edit == null || records.state(edit.id) == SubmissionState.CONFIRMED)
     }
 
     fun save(id: UUID, change: OfflineText, beforeCommit: () -> Unit = {}): WriteResult = try {
         database.runInTransaction<WriteResult> {
             val current = projection(change.target)
-            if (current == null || current.previous != change.previous || current.revision != change.revision) {
+            if (current == null || current.checking || current.previous != change.previous ||
+                current.revision != change.revision) {
                 return@runInTransaction WriteResult.Stale
             }
             savePending(id, change.content.encodeToByteArray(throwOnInvalidSequence = true))
@@ -63,13 +66,14 @@ internal class PairingStore private constructor(
     }
 
     fun replaceConfirmed(rows: List<Confirmed>, cursor: String) = database.runInTransaction {
+        records.clearCompletedOverlays()
         records.clearConfirmed()
         records.insert(rows)
         records.advance(Checkpoint(cursor))
     }
 
     fun read(): LocalState = database.runInTransaction<LocalState> {
-        LocalState(records.confirmed(), records.cursor(), records.pending(), records.edits())
+        LocalState(records.confirmed(), records.cursor(), records.pending(), records.edits(), records.receipts())
     }
 
     override fun close() {
@@ -133,7 +137,7 @@ internal class PairingStore private constructor(
     }
 }
 
-private class PairingSecrets(context: Context, private val pairing: UUID) {
+private class PairingSecrets(context: Context, val pairing: UUID) {
     val directory = File(context.noBackupFilesDir, pairing.toString())
     val file = File(directory, "records.db")
     private val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -12,7 +12,7 @@ sealed interface SaveResult<out K> {
     data object Committed : SaveResult<Nothing>
 }
 
-enum class FormReceipt { Pending, Confirmed }
+enum class FormReceipt { Pending, Checking, Confirmed }
 
 data class FormState<K>(
     val values: Map<K, String>,
@@ -42,7 +42,7 @@ class FormViewModel<K>(
 
     fun edit(field: K, value: String) {
         val form = state.value
-        if (form.saving) return
+        if (form.saving || form.receipt == FormReceipt.Checking) return
         val values = form.values + (field to value)
         current.value = form.copy(
             values = values,
@@ -70,7 +70,9 @@ class FormViewModel<K>(
     /** Called by the owner only for confirmation of this form's current local commit. */
     fun confirmed() {
         val form = state.value
-        if (form.receipt == FormReceipt.Pending) current.value = form.copy(receipt = FormReceipt.Confirmed)
+        if (form.receipt == FormReceipt.Pending || form.receipt == FormReceipt.Checking) {
+            current.value = form.copy(receipt = FormReceipt.Confirmed)
+        }
     }
 
     fun save() {
