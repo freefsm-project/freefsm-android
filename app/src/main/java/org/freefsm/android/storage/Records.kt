@@ -80,7 +80,7 @@ internal interface Records {
         AND id IN (SELECT id FROM Pending WHERE state = 'CONFIRMED')
         AND id NOT IN (
             WITH RECURSIVE needed(id) AS (
-                SELECT id FROM Pending WHERE state != 'CONFIRMED'
+                SELECT id FROM Pending WHERE state NOT IN ('CONFIRMED','CANCELLED')
                 UNION
                 SELECT previous FROM Edit JOIN needed ON Edit.id = needed.id
                 WHERE previous IS NOT NULL
