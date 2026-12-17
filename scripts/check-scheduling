@@ -3,7 +3,7 @@ set -euo pipefail
 trap 'echo "Scheduling check failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")/../app/build/outputs/apk"
 pkg=org.freefsm.android.debug.scheduling
-device() { timeout 120 adb -s "${ANDROID_SERIAL:?Explicit serial required}" "$@"; }
+device() { timeout 600 adb -s "${ANDROID_SERIAL:?Explicit serial required}" "$@"; }
 boot() {
     if [[ $phase == emulator ]]; then
         device shell cat /proc/sys/kernel/random/boot_id
@@ -16,11 +16,14 @@ if (( $# == 0 )); then
     user=0
     phase=emulator
 else
-    [[ $1 =~ ^[1-9][0-9]*$ && ($2 == prepare || $2 == resume) && $# == 3 ]]
+    [[ $# == 3 && $1 =~ ^[1-9][0-9]*$ && $2 =~ ^(prepare|resume|background|foreground|finish)$ ]]
     user=$1
     phase=$2
     checkpoint=$3
     [[ $checkpoint == /* ]]
+    umask 077
+    exec 9>"$checkpoint.lock"
+    flock -n 9
 fi
 profile() {
     [[ $(device shell am get-current-user) == "$user" &&
@@ -43,6 +46,34 @@ accounts=$(device shell 'dumpsys account | grep -oE "^User UserInfo\{[0-9]+:|Acc
    $accounts != *type=com.google* ]]
 apks=(debug/app-debug.apk androidTest/debug/app-debug-androidTest.apk)
 sha256sum "${apks[@]}"
+pause_for() {
+    local next=$1
+    profile
+    [[ $(boot) == "$count" ]]
+    tmp=$(mktemp "$checkpoint.XXXXXX")
+    echo "$ANDROID_SERIAL $user $count $operation $next $hash $start" > "$tmp"
+    mv -T "$tmp" "$checkpoint"
+    echo "Saved phase $next. $2"
+    exit 0
+}
+if [[ $phase != emulator ]]; then
+    hash=$(sha256sum "${apks[@]}" | sha256sum | cut -d' ' -f1)
+    count=$(boot)
+    [[ $count =~ ^[0-9]+$ ]]
+    if [[ $phase == prepare ]]; then
+        [[ ! -e $checkpoint && ! -L $checkpoint ]]
+        start=0
+    else
+        read -r serial profile_id before operation next saved_hash start < "$checkpoint"
+        [[ $serial == "$ANDROID_SERIAL" && $profile_id == "$user" && $operation =~ ^[a-f0-9-]{36}$ &&
+           $phase == "$next" && $hash == "$saved_hash" && $before =~ ^[0-9]+$ && $start =~ ^[0-9]+$ ]]
+        if [[ $phase == resume ]]; then
+            [[ $count -gt $before ]]
+        else
+            [[ $count == "$before" ]]
+        fi
+    fi
+fi
 test_class() {
     profile
     result=$(device shell am instrument --user "$user" -w -e class "org.freefsm.android.storage.$1" \
@@ -57,8 +88,6 @@ disconnect() {
         device shell svc wifi disable
         device shell svc data disable
         sleep 4
-    else
-        read -rp 'Operator: disconnect all networks, then press Enter. '
     fi
     offline
 }
@@ -68,28 +97,36 @@ open() {
     sleep 4
 }
 ledger() { device shell run-as "$pkg" --user "$user" cat files/effects; }
-reconnect() {
+before_return() {
     profile
     offline
-    [[ -z $(ledger) ]]
+    effects=$(ledger)
+    [[ -z $effects ]]
     start=$(date +%s%3N)
+}
+reconnect() {
+    profile
     if [[ $phase == emulator ]]; then
+        before_return
         device shell cmd connectivity airplane-mode disable
         device shell svc wifi enable
         device shell svc data enable
     else
-        read -rp 'Operator: restore networking, then press Enter. '
+        device shell dumpsys connectivity | grep -iE 'active default network: [0-9]+'
     fi
     deadline=$((SECONDS + 180))
-    until [[ $(ledger) == "$operation" ]]; do
-        (( SECONDS < deadline )) || { ledger; exit 1; }
+    while true; do
+        effects=$(ledger)
+        [[ $effects != "$operation" ]] || break
+        [[ -z $effects && $SECONDS -lt $deadline ]] || { echo "Missing or unexpected effects: $effects"; exit 1; }
         sleep 1
     done
     echo "Effect $operation observed within $(($(date +%s%3N) - start)) ms of reconnect step"
     sleep 4
     test_class ReconciliationTest confirmed
 }
-if [[ $phase != resume ]]; then
+if [[ $phase == prepare || $phase == emulator ]]; then
+    if [[ $phase == prepare ]]; then offline; fi
     for apk in "${apks[@]}"; do
         expected=$pkg
         if [[ $apk == androidTest/* ]]; then expected+=.test; fi
@@ -106,12 +143,10 @@ if [[ $phase != resume ]]; then
     open
     offline
     before=$(boot)
-    [[ -n $before && -z $(ledger) ]]
+    effects=$(ledger)
+    [[ -n $before && -z $effects ]]
     if [[ $phase == prepare ]]; then
-        [[ $before =~ ^[0-9]+$ ]]
-        (set -C; echo "$ANDROID_SERIAL $user $before $operation" > "$checkpoint")
-        echo "Checkpoint saved. Reboot manually offline, unlock the same profile and resume without opening the app."
-        exit 0
+        pause_for resume "Reboot manually offline, unlock the same profile and resume without opening the app."
     fi
     device reboot
     deadline=$((SECONDS + 180))
@@ -121,24 +156,31 @@ if [[ $phase != resume ]]; then
         sleep 2
     done
     device shell wm dismiss-keyguard
-else
-    read -r serial profile_id before operation < "$checkpoint"
-    [[ $serial == "$ANDROID_SERIAL" && $profile_id == "$user" && $operation =~ ^[a-f0-9-]{36}$ ]]
+    echo "Boot changed; checking background reconciliation"
+    reconnect
 fi
-after=$(boot)
-[[ -n $after && $after != "$before" ]]
 if [[ $phase == resume ]]; then
-    [[ $after =~ ^[0-9]+$ && $after -gt $before ]]
+    before_return
+    pause_for background "Restore networking without opening FreeFSM, then run background."
 fi
-echo "Boot changed; checking background reconciliation"
-reconnect
-echo "Checking foreground return"
-disconnect
-operation=$(cat /proc/sys/kernel/random/uuid)
-test_class ReconciliationTest seed
-open
+if [[ $phase == background ]]; then
+    reconnect
+    pause_for foreground "Disconnect all networks, then run foreground."
+fi
+if [[ $phase == foreground || $phase == emulator ]]; then
+    echo "Checking foreground return"
+    disconnect
+    operation=$(cat /proc/sys/kernel/random/uuid)
+    test_class ReconciliationTest seed
+    open
+    if [[ $phase == foreground ]]; then
+        before_return
+        pause_for finish "Keep FreeFSM open, restore networking, then run finish."
+    fi
+fi
 reconnect
 test_class RetryQueueTest retry
 test_class SyncTriggerTest triggers
 test_class SubmissionTest competing
 test_class PairingStoreTest migration
+if [[ $phase == finish ]]; then pause_for complete "Scheduling checks passed."; fi
