@@ -5,16 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -34,22 +26,18 @@ class MainActivity : ComponentActivity() {
                 lightColorScheme(primary = Color(0xFF00675E), surface = Color(0xFFF6FAF9))
             }
             MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            color = colors.primary,
-                            style = MaterialTheme.typography.headlineLarge
-                        )
-                        Text(
-                            text = stringResource(R.string.not_connected),
-                            modifier = Modifier.padding(top = 12.dp)
-                        )
-                    }
+                NavigationShell { destination ->
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.headlineLarge
+                    )
+                    Text(
+                        text = stringResource(destination.label),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                    Text(stringResource(R.string.not_connected))
                 }
             }
         }
