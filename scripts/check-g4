@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+serial=${ANDROID_SERIAL:?Set ANDROID_SERIAL to the dedicated test device}
+if [[ $serial != emulator-* && ${1:-} != --reboot-test-phone ]]; then
+    echo "Requires a disposable emulator or explicit --reboot-test-phone" >&2
+    exit 2
+fi
+device() { adb -s "$serial" "$@"; }
+package=org.freefsm.android.debug
+runner=$package.test/androidx.test.runner.AndroidJUnitRunner
+[[ $(device shell am get-current-user) == 0 ]]
+device shell getprop ro.build.fingerprint
+packages=$(device shell pm list packages --user 0)
+accounts=$(device shell 'dumpsys account | grep -oE "Accounts:|type=com\.google"')
+if [[ $packages != *package:android* || $accounts != *Accounts:* ||
+      $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg ||
+      $accounts == *type=com.google* ]]; then
+    echo "Cannot establish Google-free environment" >&2
+    exit 1
+fi
+for apk in app/build/outputs/apk/{debug/app-debug,androidTest/debug/app-debug-androidTest}.apk; do
+    sha256sum "$apk"
+    device install --user 0 -r -t "$apk"
+done
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+phase() {
+    device shell am instrument -w -r -e class org.freefsm.android.g4.TransferProof -e g4Phase "$1" "$runner"
+}
+interrupt() {
+    : >"$log"
+    phase "$1" >"$log" 2>&1 &
+    local pid=$!
+    for attempt in {1..120}; do
+        grep -q "g4=READY $1" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep .5
+    done
+    cat "$log"
+    grep -q "g4=READY $1" "$log"
+    device shell pidof "$package"
+    if [[ $1 == resume ]]; then
+        device reboot
+    else
+        device shell am force-stop "$package"
+    fi
+    wait "$pid" || true
+}
+verify() {
+    phase "$1" | tee "$log"
+    grep -q "g4=PASS $1" "$log"
+    grep -q 'OK (1 test)' "$log"
+}
+interrupt capture
+boot=$(device shell settings get global boot_count)
+interrupt resume
+echo "Waiting for reboot and user unlock"
+for attempt in {1..240}; do
+    if [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 &&
+          $(device shell cmd user is-user-unlocked 0 2>/dev/null) == true ]]; then
+        break
+    fi
+    sleep 1
+done
+after=$(device shell settings get global boot_count)
+echo "Boot count $boot -> $after"
+[[ $after -gt $boot ]]
+verify complete
+interrupt publish
+verify recover

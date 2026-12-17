@@ -4,28 +4,35 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
+    private val settings by viewModels<AppearanceViewModel>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val colors = if (isSystemInDarkTheme()) {
-                darkColorScheme(primary = Color(0xFF87DAD1), surface = Color(0xFF101D1C))
-            } else {
-                lightColorScheme(primary = Color(0xFF00675E), surface = Color(0xFFF6FAF9))
+            val appearance by settings.appearance.collectAsStateWithLifecycle()
+            val dark = appearance.isDark(isSystemInDarkTheme())
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
             }
-            MaterialTheme(colorScheme = colors) {
+            FreeFsmTheme(dark) {
                 NavigationShell { destination ->
                     Text(
                         text = stringResource(R.string.app_name),
@@ -37,7 +44,11 @@ class MainActivity : ComponentActivity() {
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
-                    Text(stringResource(R.string.not_connected))
+                    if (destination == Destination.Account) {
+                        AppearanceSettings(appearance, settings::select)
+                    } else {
+                        Text(stringResource(R.string.not_connected))
+                    }
                 }
             }
         }

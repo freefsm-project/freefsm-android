@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +58,7 @@ internal fun NavigationShell(content: @Composable (Destination) -> Unit) {
     val tabState = rememberSaveableStateHolder()
     BackHandler(enabled = state.canGoBack, onBack = navigation::back)
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             NavigationBar {
@@ -75,6 +78,8 @@ internal fun NavigationShell(content: @Composable (Destination) -> Unit) {
             Column(
                 Modifier.padding(padding)
                     .fillMaxSize()
+                    .wrapContentWidth()
+                    .widthIn(max = 648.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
