@@ -12,7 +12,7 @@ fi
 sha256sum "$apk"
 badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk")
 grep -F "package: name='$package'" <<<"$badging"
-grep -Fx "sdkVersion:'34'" <<<"$badging"
+grep -Fx "minSdkVersion:'34'" <<<"$badging"
 grep -Fx "targetSdkVersion:'37'" <<<"$badging"
 grep -F "launchable-activity:" <<<"$badging"
 if (( $# == 0 )); then exit 0; fi
@@ -26,7 +26,7 @@ echo "$(device shell getprop ro.product.model), Android $(device shell getprop r
 
 user=$(device shell am get-current-user)
 [[ $user =~ ^[0-9]+$ ]] || exit 1
-existing=$(device shell pm list packages -u "$package")
+existing=$(device shell pm list packages -u --user "$user" "$package")
 if [[ -n $existing ]]; then
     echo "Use a clean test device without an existing debug install" >&2
     exit 1
@@ -39,7 +39,7 @@ if (( api < 34 )); then
     fi
     grep -o INSTALL_FAILED_OLDER_SDK <<<"$output" ||
         { echo "Installation failed for another reason" >&2; exit 1; }
-    remaining=$(device shell pm list packages -u "$package")
+    remaining=$(device shell pm list packages -u --user "$user" "$package")
     [[ -z $remaining ]]
     exit
 fi
