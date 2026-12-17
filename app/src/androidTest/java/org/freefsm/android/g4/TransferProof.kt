@@ -46,10 +46,17 @@ class TransferProof {
                     check(file.checkpoint == 2 && file.publications == 0)
                 }
                 next.writeBytes(original)
-                file.sendThrough(4, interruptBeforeCheckpoint = ::interruptHere)
+                file.sendThrough(4) {
+                    instrumentation.sendStatus(2, Bundle().apply {
+                        putString("g4Operation", File(root, "operation").readText())
+                    })
+                    interruptHere()
+                }
                 error("Missed checkpoint interruption")
             }
             "complete" -> {
+                check(File(root, "operation").readText() ==
+                    InstrumentationRegistry.getArguments().getString("g4Operation"))
                 val file = FictionalTransfer(root)
                 check(file.checkpoint == 3 && file.publications == 0)
                 val fourth = File(root, "received-3").readBytes()
