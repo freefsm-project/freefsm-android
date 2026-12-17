@@ -1,0 +1,6 @@
+<resources>
+    <string name="regional_decimal_error">Enter a number like %1$s without grouping separators.</string>
+    <string name="regional_usd_total">%1$s USD</string>
+    <string name="regional_company_time">%1$s %2$s · Company time: %3$s</string>
+    <string name="regional_company_overlap">%1$s %2$s · Company time: %3$s (UTC%4$s)</string>
+</resources>
