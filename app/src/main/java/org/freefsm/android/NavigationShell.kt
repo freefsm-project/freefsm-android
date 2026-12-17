@@ -16,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ internal class NavigationViewModel : ViewModel() {
 internal fun NavigationShell(content: @Composable (Destination) -> Unit) {
     val navigation = viewModel<NavigationViewModel>()
     val state by navigation.state.collectAsStateWithLifecycle()
+    val tabState = rememberSaveableStateHolder()
     BackHandler(enabled = state.canGoBack, onBack = navigation::back)
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -69,13 +71,15 @@ internal fun NavigationShell(content: @Composable (Destination) -> Unit) {
             }
         }
     ) { padding ->
-        Column(
-            Modifier.padding(padding)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp)
-        ) {
-            content(state.active)
+        tabState.SaveableStateProvider(state.active.name) {
+            Column(
+                Modifier.padding(padding)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp)
+            ) {
+                content(state.active)
+            }
         }
     }
 }
