@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">FreeFSM</string>
     <string name="not_connected">No server connected</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_running">Syncing…</string>
+    <string name="sync_offline">Waiting for a connection</string>
+    <string name="sync_waiting">Waiting to retry</string>
+    <string name="sync_finished">No pending changes</string>
+    <string name="sync_failed">Could not sync. Try again.</string>
 </resources>

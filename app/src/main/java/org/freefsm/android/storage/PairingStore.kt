@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
 import org.freefsm.android.OfflineText
+import org.freefsm.android.FreeFsmApplication
 import org.freefsm.android.WriteResult
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -25,6 +26,7 @@ internal class PairingStore private constructor(
     private val database: PairingDatabase,
     private val secrets: PairingSecrets,
     private val passphrase: ByteArray,
+    private val sync: SyncCoordinator,
 ) : AutoCloseable {
     private val records = database.records()
     val submissions = Submissions(secrets.pairing, database)
@@ -56,7 +58,7 @@ internal class PairingStore private constructor(
             records.insert(Edit(id, change.target, change.revision, change.previous, change.content))
             beforeCommit()
             WriteResult.Committed
-        }
+        }.also { if (it == WriteResult.Committed) sync.saved(secrets.pairing) }
     } catch (_: SQLiteFullException) {
         WriteResult.Full
     } catch (_: SQLiteException) {
@@ -127,7 +129,7 @@ internal class PairingStore private constructor(
                 check(!database.records().hasUnsupportedIntent(INTENT_FORMAT)) {
                     "Unsupported pending intent format"
                 }
-                return PairingStore(database, secrets, key)
+                return PairingStore(database, secrets, key, (context.applicationContext as FreeFsmApplication).sync)
             } catch (failure: Throwable) {
                 database.close()
                 key.fill(0)
