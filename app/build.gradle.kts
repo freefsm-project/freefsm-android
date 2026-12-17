@@ -1,7 +1,10 @@
 plugins {
     id("com.android.application") version "9.5.3"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    id("com.google.devtools.ksp") version "2.3.16"
 }
+
+ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
 
 android {
     namespace = "org.freefsm.android"
@@ -21,7 +24,11 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (providers.gradleProperty("recordsCheck").isPresent) {
+                ".debug.records"
+            } else {
+                ".debug"
+            }
         }
     }
 
@@ -31,6 +38,9 @@ android {
 }
 
 dependencies {
+    implementation("androidx.room:room-runtime:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+    implementation("net.zetetic:sqlcipher-android:4.22.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")

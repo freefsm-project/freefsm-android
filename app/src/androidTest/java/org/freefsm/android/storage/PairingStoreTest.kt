@@ -1,0 +1,131 @@
+package org.freefsm.android.storage
+
+import android.os.Bundle
+import android.security.keystore.KeyInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.AEADBadTagException
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import org.junit.Assert.*
+import org.junit.Test
+import org.xmlpull.v1.XmlPullParser
+
+class PairingStoreTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val credential = "fictional credential".toByteArray()
+    private val intent = "Pending Field Notes\nπ\u0000".toByteArray()
+    private val operation = UUID.fromString("62936061-491a-4468-b4f9-8dc176810260")
+    private val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    @Test fun installedAppExcludesBackupAndTransfer() {
+        assertEquals(0, context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
+        val rules = context.assets.openXmlResourceParser("AndroidManifest.xml").use { manifest ->
+            while (manifest.next() != XmlPullParser.END_DOCUMENT && manifest.name != "application") Unit
+            manifest.getAttributeResourceValue(
+                "http://schemas.android.com/apk/res/android", "dataExtractionRules", 0)
+        }
+        assertNotEquals(0, rules)
+        val excluded = mutableSetOf<String>()
+        context.resources.getXml(rules).use { xml ->
+            var section = ""
+            while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType != XmlPullParser.START_TAG) continue
+                if (xml.depth == 2) section = xml.name
+                if (xml.name == "exclude" && xml.getAttributeValue(null, "domain") == "root" &&
+                    xml.getAttributeValue(null, "path") == ".") excluded.add(section)
+            }
+        }
+        assertTrue(excluded.containsAll(listOf("cloud-backup", "device-transfer")))
+    }
+
+    private fun file(id: UUID, name: String) = File(context.noBackupFilesDir, "$id/$name")
+
+    private fun unwrap(id: UUID, envelope: String = "database", alias: String = "$id.database"): ByteArray {
+        val bytes = file(id, envelope).readBytes()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, keys.getKey(alias, null), GCMParameterSpec(128, bytes, 0, 12))
+        return cipher.doFinal(bytes, 12, bytes.size - 12)
+    }
+
+    private fun inject(id: UUID, sql: String) {
+        SQLiteDatabase.openDatabase(file(id, "records.db").path, unwrap(id), null,
+            SQLiteDatabase.OPEN_READWRITE, { _, failure -> throw failure }, null).use { it.execSQL(sql) }
+    }
+
+    @Test fun separateKeysAndAtomicReplacement() {
+        val id = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        val row = Confirmed("1", "Original", "first")
+        PairingStore.create(context, id, credential).use {
+            it.replaceConfirmed(listOf(row), "old")
+            assertThrows(android.database.sqlite.SQLiteException::class.java) {
+                it.replaceConfirmed(listOf(row, row), "new")
+            }
+        }
+        PairingStore.create(context, other, credential).close()
+        val factory = SecretKeyFactory.getInstance("AES", "AndroidKeyStore")
+        for (purpose in listOf("database", "credential")) {
+            val key = keys.getKey("$id.$purpose", null) as javax.crypto.SecretKey
+            val info = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
+            assertNull(key.encoded)
+            assertEquals(256, info.keySize)
+            assertFalse(info.isUserAuthenticationRequired)
+            InstrumentationRegistry.getInstrumentation().sendStatus(1, Bundle().apply {
+                putString("stream", "\n$purpose security level: ${info.securityLevel}\n")
+            })
+        }
+        assertThrows(AEADBadTagException::class.java) { unwrap(id, "credential") }
+        assertThrows(AEADBadTagException::class.java) { unwrap(id, alias = "$other.database") }
+        assertThrows(android.database.sqlite.SQLiteException::class.java) {
+            SQLiteDatabase.openDatabase(file(id, "records.db").path, unwrap(other), null,
+                SQLiteDatabase.OPEN_READONLY, { _, failure -> throw failure }, null).use { it.version }
+        }
+        assertThrows(IllegalStateException::class.java) { PairingStore.create(context, id, intent).close() }
+        PairingStore.open(context, id).use {
+            assertEquals(listOf(row), it.read().confirmed)
+            assertEquals("old", it.read().cursor)
+            assertArrayEquals(credential, it.credential())
+        }
+    }
+
+    @Test fun incompatibleVersionsPreserveRecoverableWork() {
+        val id = UUID.randomUUID()
+        PairingStore.create(context, id, credential).use { it.savePending(operation, intent) }
+        inject(id, "UPDATE Pending SET format = 99")
+        assertThrows(IllegalStateException::class.java) { PairingStore.open(context, id).close() }
+        inject(id, "UPDATE Pending SET format = 1 WHERE format = 99")
+        inject(id, "PRAGMA user_version = 99")
+        assertThrows(IllegalStateException::class.java) { PairingStore.open(context, id).close() }
+        inject(id, "PRAGMA user_version = 1")
+        PairingStore.open(context, id).use {
+            assertArrayEquals(intent, it.read().pending.single().bytes)
+            assertArrayEquals(credential, it.credential())
+        }
+    }
+
+    @Test fun restart() {
+        val args = InstrumentationRegistry.getArguments()
+        val pairing = UUID.fromString(args.getString("pairing") ?: UUID.randomUUID().toString())
+        if (args.getString("phase") != "recover") {
+            PairingStore.create(context, pairing, credential).use {
+                it.savePending(operation, intent)
+                it.replaceConfirmed(listOf(Confirmed("Job", "Fictional", "revision")), "cursor")
+            }
+        }
+        PairingStore.open(context, pairing).use {
+            assertArrayEquals(credential, it.credential())
+            val state = it.read()
+            assertEquals("cursor", state.cursor)
+            assertEquals(listOf(Confirmed("Job", "Fictional", "revision")), state.confirmed)
+            val pending = state.pending.single()
+            assertEquals(operation, pending.id)
+            assertEquals(1, pending.format)
+            assertArrayEquals(intent, pending.bytes)
+        }
+    }
+}

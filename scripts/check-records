@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../app/build/outputs/apk"
+device() { timeout 120 adb -s "${ANDROID_SERIAL:?Set explicit test serial}" "$@"; }
+if (( $# == 0 )); then
+    [[ ${ANDROID_SERIAL:?} =~ ^emulator-[0-9]+$ && $(device shell getprop ro.kernel.qemu) == 1 ]]
+    deadline=$((SECONDS + 60))
+    until user=$(device shell am get-current-user) && [[ $user =~ ^[0-9]+$ &&
+        $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]]; do
+        (( SECONDS < deadline )) || { echo "Emulator user not ready"; exit 1; }
+        sleep 1
+    done
+else
+    [[ $# == 1 && $1 =~ ^[1-9][0-9]*$ ]] || { echo "Expected secondary user ID"; exit 2; }
+    user=$1
+fi
+profile() {
+    [[ $(device shell am get-current-user) == "$user" &&
+       $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]] ||
+        { echo "Expected unlocked foreground user $user"; exit 1; }
+}
+profile
+packages=$(device shell pm list packages --user "$user")
+accounts=$(device shell 'dumpsys account | grep -oE "^User UserInfo\{[0-9]+:|Accounts:|type=com\.google"' |
+    awk -v header="User UserInfo{$user:" '/^User / { selected = ($0 == header) } selected')
+[[ $packages == *package:android* && $accounts == *Accounts:* &&
+   ! $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg &&
+   $accounts != *type=com.google* ]] || { echo "Cannot establish Google-free environment"; exit 1; }
+package=org.freefsm.android.debug.records
+pairing=$(cat /proc/sys/kernel/random/uuid)
+device shell getprop ro.build.fingerprint
+sha256sum debug/app-debug.apk androidTest/debug/app-debug-androidTest.apk
+for apk in debug/app-debug.apk androidTest/debug/app-debug-androidTest.apk; do
+    expected=$package
+    if [[ $apk == androidTest/* ]]; then expected+=.test; fi
+    badging=$("${ANDROID_HOME:?}/build-tools/37.0.0/aapt2" dump badging "$apk")
+    [[ $badging == "package: name='$expected' "* ]] || { echo "Build with -PrecordsCheck"; exit 1; }
+done
+profile
+device install --user "$user" -t -R debug/app-debug.apk
+profile
+device install --user "$user" -t -R androidTest/debug/app-debug-androidTest.apk
+phase() {
+    profile
+    result=$(device shell am instrument --user "$user" -w -e pairing "$pairing" -e phase "$1" \
+        -e class "org.freefsm.android.storage.PairingStoreTest${2:-}" \
+        "$package.test/androidx.test.runner.AndroidJUnitRunner")
+    echo "$result"
+    grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$result"
+}
+phase seed
+profile
+device shell am force-stop --user "$user" "$package"
+phase recover '#restart'
