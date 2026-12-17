@@ -1,0 +1,14 @@
+<resources>
+    <string name="form_save">Save</string>
+    <string name="form_saving">Saving…</string>
+    <string name="form_draft">Draft · Not submitted</string>
+    <string name="form_unsaved">Unsaved changes</string>
+    <string name="form_pending">Saved on device · Pending sync</string>
+    <string name="form_confirmed">Confirmed by server</string>
+    <string name="form_close">Close</string>
+    <string name="form_discard_question">Discard unsaved changes?</string>
+    <string name="form_keep">Keep editing</string>
+    <string name="form_discard">Discard changes</string>
+    <string name="form_error_summary">Check your entries</string>
+    <string name="form_error_link">%1$s: %2$s</string>
+</resources>
