@@ -1,0 +1,18 @@
+<resources>
+    <string name="blocked_setup">Setup stopped because the connection failed.</string>
+    <string name="blocked_lease">Offline access expired. Reconnect to restore access.</string>
+    <string name="blocked_migration">The local upgrade failed. Records are locked.</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="diagnostics_device">FreeFSM build %1$d · Android API %2$d</string>
+    <string name="diagnostics_loading">Reading local diagnostics…</string>
+    <string name="diagnostics_error">Could not read local diagnostics.</string>
+    <string name="diagnostics_empty">No recent failures on this device.</string>
+    <string name="diagnostics_close">Close</string>
+    <string name="diagnostics_retry">Retry</string>
+    <string name="diagnostics_event">%1$s\n%2$s %3$s UTC · Retries: %4$d</string>
+    <string name="failure_connection">Connection failed</string>
+    <string name="failure_authorization">Authorization failed</string>
+    <string name="failure_sync">Sync failed</string>
+    <string name="failure_transfer">File transfer failed</string>
+    <string name="failure_migration">Migration failed</string>
+</resources>

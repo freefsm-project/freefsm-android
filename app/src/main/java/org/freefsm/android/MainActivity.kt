@@ -16,6 +16,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.freefsm.android.diagnostics.AccessGate
+import org.freefsm.android.diagnostics.DiagnosticsButton
 
 class MainActivity : ComponentActivity() {
     private val settings by viewModels<AppearanceViewModel>()
@@ -33,21 +35,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
             FreeFsmTheme(dark) {
-                NavigationShell { destination ->
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.headlineLarge
-                    )
-                    Text(
-                        text = stringResource(destination.label),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(vertical = 12.dp)
-                    )
-                    if (destination == Destination.Account) {
-                        AppearanceSettings(appearance, settings::select)
-                    } else {
-                        Text(stringResource(R.string.not_connected))
+                AccessGate(blocked = null) {
+                    NavigationShell { destination ->
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+                        Text(
+                            text = stringResource(destination.label),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                        if (destination == Destination.Account) {
+                            AppearanceSettings(appearance, settings::select)
+                            DiagnosticsButton()
+                        } else {
+                            Text(stringResource(R.string.not_connected))
+                        }
                     }
                 }
             }
