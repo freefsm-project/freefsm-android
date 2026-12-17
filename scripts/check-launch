@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+apk=app/build/outputs/apk/debug/app-debug.apk
+package=org.freefsm.android.debug
+
+if [[ $# != 0 && ( $# != 2 || ! ${2:-} =~ ^[1-9][0-9]$ ) ]]; then
+    echo "Usage: $0 [ADB_SERIAL EXPECTED_API]" >&2
+    exit 2
+fi
+./gradlew :app:assembleDebug
+sha256sum "$apk"
+badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk")
+grep -F "package: name='$package'" <<<"$badging"
+grep -Fx "sdkVersion:'34'" <<<"$badging"
+grep -Fx "targetSdkVersion:'37'" <<<"$badging"
+grep -F "launchable-activity:" <<<"$badging"
+if (( $# == 0 )); then exit 0; fi
+
+serial=$1
+device() { adb -s "$serial" "$@"; }
+api=$(device shell getprop ro.build.version.sdk)
+echo "$(device shell getprop ro.product.model), Android $(device shell getprop ro.build.version.release), API $api"
+[[ $api == "$2" && $(device shell getprop ro.build.version.codename) == REL ]] ||
+    { echo "Unexpected API or preview OS" >&2; exit 1; }
+
+user=$(device shell am get-current-user)
+[[ $user =~ ^[0-9]+$ ]] || exit 1
+existing=$(device shell pm list packages -u "$package")
+if [[ -n $existing ]]; then
+    echo "Use a clean test device without an existing debug install" >&2
+    exit 1
+fi
+
+if (( api < 34 )); then
+    if output=$(device install --user "$user" -R "$apk" 2>&1); then
+        echo "Unexpected install below Android 14" >&2
+        exit 1
+    fi
+    grep -o INSTALL_FAILED_OLDER_SDK <<<"$output" ||
+        { echo "Installation failed for another reason" >&2; exit 1; }
+    remaining=$(device shell pm list packages -u "$package")
+    [[ -z $remaining ]]
+    exit
+fi
+
+packages=$(device shell pm list packages --user "$user")
+# Keep account names on device; inspect only the selected user's section.
+accounts=$(device shell 'dumpsys account | grep -oE "^User UserInfo\{[0-9]+:|Accounts:|type=com\.google"' |
+    awk -v header="User UserInfo{$user:" '/^User / { selected = ($0 == header) } selected')
+if [[ $packages != *package:android* || $accounts != *Accounts:* ||
+      $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg ||
+      $accounts == *type=com.google* ]]; then
+    echo "Cannot establish Google-free environment" >&2
+    exit 1
+fi
+[[ $(device shell am get-current-user) == "$user" ]] || exit 1
+device install --user "$user" -R "$apk"
+device shell am start --user "$user" -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
+for attempt in {1..5}; do
+    if device shell uiautomator dump /dev/tty |
+        grep -E "text=\"FreeFSM\"[^>]*package=\"${package//./\\.}\"" >/dev/null; then
+        echo "FreeFSM visible"
+        exit 0
+    fi
+    sleep 1
+done
+echo "FreeFSM did not appear" >&2
+exit 1

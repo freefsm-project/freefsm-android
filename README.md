@@ -1,0 +1,58 @@
+# FreeFSM Android
+
+The first native slice is an unpaired Kotlin/Compose launch screen. It needs
+no account, server, network permission or Google runtime services.
+
+## Build and inspect
+
+Use JDK 21, Bash, `sha256sum` and the Android SDK. Set `JAVA_HOME` and
+`ANDROID_HOME`, put `platform-tools` on `PATH` and install `platform-tools`,
+`platforms;android-37.2` and `build-tools;37.0.0` with SDK Manager. Review the
+SDK license prompts locally. The Gradle wrapper downloads the pinned Gradle
+distribution; the first build needs network access for build dependencies.
+
+```sh
+scripts/check-launch
+```
+
+This runs `./gradlew :app:assembleDebug`, prints the SHA-256 of
+`app/build/outputs/apk/debug/app-debug.apk` and checks the packaged debug ID,
+minimum API 34, target API 37 and launcher with `aapt2`. This is a build check
+only. The debug ID is separate from the release ID.
+
+## Device checks
+
+Use fresh, unlocked test devices with USB debugging authorized. Choose AOSP
+**default** system images, not Google APIs or Play Store images. For example,
+using the SDK command-line tools on Linux x86-64, repeat for `33`, `34` and
+`37.0` (the Android 17 AOSP image). Use the host's supported ABI.
+
+```sh
+api=34
+image="system-images;android-$api;default;x86_64"
+sdkmanager emulator "$image"
+avdmanager create avd -n "freefsm-$api" -k "$image" -d pixel_6
+"$ANDROID_HOME/emulator/emulator" -avd "freefsm-$api" -no-snapshot
+```
+
+After boot, unlock the device and get its serial from `adb devices`. In a
+second terminal, supply that serial and the expected **integer** API:
+
+```sh
+scripts/check-launch emulator-5554 34
+```
+
+* Below 34, require `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards.
+  Use API 33 for the adjacent boundary.
+* On API 34 and latest stable, require a successful install and visible
+  FreeFSM text in the launched app's UI hierarchy. Repeat on a supported
+  physical Google-free phone with its own serial and API. Confirm the OS
+  has no Play Services, microG or Google account before testing; the script
+  also screens for common packages and Google accounts.
+
+Select the clean test profile explicitly before running. The check targets
+the current Android user, refuses an existing debug install and leaves successful installations
+in place. Use a fresh AVD or clean test device for another run. Record the
+build hash, OS/image and outcome without serials or account data.
+
+See [launch evidence](docs/launch-evidence.md) for current coverage.
