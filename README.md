@@ -20,6 +20,9 @@ This runs `./gradlew :app:assembleDebug`, prints the SHA-256 of
 minimum Android 12 (API 31), target API 37 and launcher with `aapt2`. This is a build check
 only. The debug ID is separate from the release ID.
 
+For unsigned release builds, disposable signing checks, project key custody
+and verifying official APKs, see [APK distribution](docs/release.md).
+
 ## Everyday development
 
 For the authorized Pixel 4 XL running CalyxOS Android 12 with microG, unlock
