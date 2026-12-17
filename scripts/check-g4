@@ -8,7 +8,7 @@ if [[ $serial != emulator-* && ${1:-} != --reboot-test-phone ]]; then
 fi
 device() { adb -s "$serial" "$@"; }
 package=org.freefsm.android.debug
-runner=$package.test/org.freefsm.android.g4.TransferProof
+runner=$package.test/androidx.test.runner.AndroidJUnitRunner
 [[ $(device shell am get-current-user) == 0 ]]
 device shell getprop ro.build.fingerprint
 packages=$(device shell pm list packages --user 0)
@@ -27,7 +27,7 @@ done
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 phase() {
-    device shell am instrument -w -e phase "$1" "$runner"
+    device shell am instrument -w -r -e class org.freefsm.android.g4.TransferProof -e g4Phase "$1" "$runner"
 }
 interrupt() {
     : >"$log"
@@ -51,6 +51,7 @@ interrupt() {
 verify() {
     phase "$1" | tee "$log"
     grep -q "g4=PASS $1" "$log"
+    grep -q 'OK (1 test)' "$log"
 }
 interrupt capture
 boot=$(device shell settings get global boot_count)
