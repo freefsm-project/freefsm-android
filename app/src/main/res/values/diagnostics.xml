@@ -8,6 +8,15 @@
     <string name="diagnostics_error">Could not read local diagnostics.</string>
     <string name="diagnostics_empty">No recent failures on this device.</string>
     <string name="diagnostics_close">Close</string>
+    <string name="diagnostics_clear">Clear diagnostics</string>
+    <string name="diagnostics_preview">Report preview</string>
+    <string name="diagnostics_save">Save report</string>
+    <string name="diagnostics_share">Share report</string>
+    <string name="diagnostics_cancelled">Save cancelled.</string>
+    <string name="diagnostics_saving">Saving report…</string>
+    <string name="diagnostics_saved">Report saved.</string>
+    <string name="diagnostics_save_error">Could not save the report. Try another location.</string>
+    <string name="diagnostics_unavailable">No app available. Try another export option.</string>
     <string name="diagnostics_retry">Retry</string>
     <string name="diagnostics_event">%1$s\n%2$s %3$s UTC · Retries: %4$d</string>
     <string name="failure_connection">Connection failed</string>
