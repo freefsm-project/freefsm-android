@@ -9,7 +9,14 @@ is incomplete.
 | Linux host, Temurin 21, Gradle 9.9.4 | Resolve Android dependencies and merge launch manifest | `:app:dependencies --configuration debugRuntimeClasspath` resolved without Play Services or microG. `:app:processDebugMainManifest` passed; merged manifest has min 34, target 37, exported MAIN/LAUNCHER and no Internet permission. |
 | Debug APK | Build and verify packaged SDK levels and entry point | `scripts/check-launch` passed. Build Tools 37.0.0 reported minimum API 34, target API 37 and launcher `org.freefsm.android.MainActivity`. APK SHA-256: `a1bfacf14fa0341eb71bbe1fcfd5d7407b5dee009599af47590813ffa2dc7471`. |
 | Below minimum: Pixel 4 XL, Android 12 / API 31 | Android rejects installation with `INSTALL_FAILED_OLDER_SDK` | Passed with the APK above. The current user's install returned `INSTALL_FAILED_OLDER_SDK`; no debug package was present before or after. |
-| E: AOSP Android 14 / API 34 and Android 17 / API 37 | Install and show FreeFSM without Google services or account | Emulator results pending. |
+| E: AOSP x86_64 Android 14 / API 34 rev 4 | Install and show FreeFSM without Google services or account | Blocked before boot: the QEMU main loop hung. |
+| E: AOSP x86_64 Android 17 / API 37.0 rev 6 | Install and show FreeFSM without Google services or account | Blocked before boot: the emulator segfaulted. |
+| E: AOSP x86_64 API 33 rev 2 | Android rejects installation with `INSTALL_FAILED_OLDER_SDK` | Blocked before boot: the emulator segfaulted. |
 | D: Pixel 9 Pro XL, GrapheneOS Android 17 / API 37 | Visible launch with no Google account, Play Services or microG | Blocked: the current profile still has Play Services and Play Store. No install or launch attempted. |
 
-Run the [device checks](../README.md#device-checks) on an eligible physical phone.
+The E attempts used Android Emulator 37.3.10 with software CPU emulation
+(KVM unavailable) and SwiftShader. The debug APK prepared at `28a33c6` had
+SHA-256 `c534ab39bd282dd6408e4c647ae87384d46561561f3134012e9da0eda8b3a6ae`.
+No emulator booted, so there was no install or app launch result.
+
+Repeat the [device checks](../README.md#device-checks) on a working emulator host and an eligible physical phone.
