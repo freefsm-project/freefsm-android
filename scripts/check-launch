@@ -14,7 +14,8 @@ badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk")
 grep -F "package: name='$package'" <<<"$badging"
 grep -Fx "minSdkVersion:'34'" <<<"$badging"
 grep -Fx "targetSdkVersion:'37'" <<<"$badging"
-grep -F "launchable-activity:" <<<"$badging"
+launcher=org.freefsm.android.MainActivity
+grep -F "launchable-activity: name='$launcher'" <<<"$badging"
 if (( $# == 0 )); then exit 0; fi
 
 serial=$1
@@ -56,9 +57,11 @@ if [[ $packages != *package:android* || $accounts != *Accounts:* ||
 fi
 [[ $(device shell am get-current-user) == "$user" ]] || exit 1
 device install --user "$user" -R "$apk"
-device shell am start --user "$user" -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
+# Implicit starts require CATEGORY_DEFAULT, which launcher filters need not declare.
+device shell am start --user "$user" -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$package/$launcher"
 for attempt in {1..5}; do
-    if device shell uiautomator dump /dev/tty |
+    # The output is piped, so adb needs an explicit PTY for /dev/tty.
+    if device shell -tt uiautomator dump /dev/tty |
         grep -E "text=\"FreeFSM\"[^>]*package=\"${package//./\\.}\"" >/dev/null; then
         echo "FreeFSM visible"
         exit 0

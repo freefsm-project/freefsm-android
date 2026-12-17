@@ -1,8 +1,8 @@
 # Google-free launch — [#15](https://github.com/freefsm-project/freefsm-android/issues/15)
 
 2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · server: not
-applicable (unpaired, local launch). **Blocked**: required E and D evidence
-is incomplete.
+applicable (unpaired, local launch). **Physical check passed.** Required
+emulator evidence remains blocked.
 
 | Scenario | Expected | Observed |
 | --- | --- | --- |
@@ -12,11 +12,11 @@ is incomplete.
 | E: AOSP x86_64 Android 14 / API 34 rev 4 | Install and show FreeFSM without Google services or account | Blocked before boot: the QEMU main loop hung. |
 | E: AOSP x86_64 Android 17 / API 37.0 rev 6 | Install and show FreeFSM without Google services or account | Blocked before boot: the emulator segfaulted. |
 | E: AOSP x86_64 API 33 rev 2 | Android rejects installation with `INSTALL_FAILED_OLDER_SDK` | Blocked before boot: the emulator segfaulted. |
-| D: Pixel 9 Pro XL, GrapheneOS Android 17 / API 37 | Visible launch with no Google account, Play Services or microG | Blocked: the current profile still has Play Services and Play Store. No install or launch attempted. |
+| D: Pixel 9 Pro XL, GrapheneOS Android 17 / API 37 | Visible launch with no Google account, Play Services or microG | Passed with the APK above. The fresh foreground user passed the package and account checks. `scripts/check-launch` installed for that user, started `MainActivity` (`Status: ok`) and found `FreeFSM` in the debug app's UI hierarchy. |
 
 The E attempts used Android Emulator 37.3.10 with software CPU emulation
 (KVM unavailable) and SwiftShader. The debug APK prepared at `28a33c6` had
 SHA-256 `c534ab39bd282dd6408e4c647ae87384d46561561f3134012e9da0eda8b3a6ae`.
 No emulator booted, so there was no install or app launch result.
 
-Repeat the [device checks](../README.md#device-checks) on a working emulator host and an eligible physical phone.
+Repeat the [device checks](../README.md#device-checks) on a working emulator host.
