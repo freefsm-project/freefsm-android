@@ -17,10 +17,14 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,11 +67,16 @@ internal fun NavigationShell(content: @Composable (Destination) -> Unit) {
         bottomBar = {
             NavigationBar {
                 for (destination in Destination.entries) {
+                    val selected = destination == state.active
                     NavigationBarItem(
-                        selected = destination == state.active,
+                        selected = selected,
                         onClick = { navigation.select(destination) },
                         icon = {
-                            Text(stringResource(destination.label), style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                stringResource(destination.label),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
                         }
                     )
                 }
@@ -75,12 +84,21 @@ internal fun NavigationShell(content: @Composable (Destination) -> Unit) {
         }
     ) { padding ->
         tabState.SaveableStateProvider(state.active.name) {
+            val scroll = rememberScrollState()
+            // The first layout can precede system insets, clamping a restored offset near the end.
+            val restoredOffset = remember { scroll.value }
+            LaunchedEffect(scroll) {
+                if (restoredOffset > 0) {
+                    withFrameNanos { }
+                    scroll.scrollTo(restoredOffset)
+                }
+            }
             Column(
                 Modifier.padding(padding)
                     .fillMaxSize()
                     .wrapContentWidth()
                     .widthIn(max = 648.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(24.dp)
             ) {
                 content(state.active)
