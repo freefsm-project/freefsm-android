@@ -14,7 +14,7 @@ device() { timeout 60 adb -s "${ANDROID_SERIAL:?Set the isolated test device ser
 boot_id() { device shell cat /proc/sys/kernel/random/boot_id; }
 require_profile() {
     [[ $(device shell am get-current-user) == "$user" &&
-       $(device shell cmd user is-user-unlocked "$user") == true ]] ||
+       $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]] ||
         { echo "Expected unlocked foreground user $user" >&2; exit 1; }
 }
 if [[ $mode == emulator ]]; then
