@@ -39,11 +39,16 @@ class Schedule : Activity() {
 class Wake(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
         val files = applicationContext.filesDir
-        val network = applicationContext.getSystemService(ConnectivityManager::class.java)
-        val capabilities = network.getNetworkCapabilities(network.activeNetwork)
+        val connectivity = applicationContext.getSystemService(ConnectivityManager::class.java)
+        // JobScheduler may supply a network distinct from the app's default.
+        val capabilities = connectivity.getNetworkCapabilities(network ?: connectivity.activeNetwork)
         val outcome = when {
             inputData.keyValueMap.isNotEmpty() -> "unexpected-input"
-            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true -> "offline"
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true -> {
+                // A scheduler callback can race default network availability.
+                files.resolve("trace").appendText("offline-retry $id\n")
+                return Result.retry()
+            }
             files.resolve("authorized").readText() != "yes" -> "denied"
             else -> "authorized $id empty-input connected"
         }
