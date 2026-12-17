@@ -14,15 +14,21 @@ launch (no server). APK SHA-256 by run:
 | Development only: Pixel 4 XL, CalyxOS Android 12 / API 31 with microG | Strict mode refuses; `--development` installs and shows FreeFSM | Passed. Strict screening refused before installation. First install and in-place update for the current user both returned `Success`, `Status: ok` and `FreeFSM visible` in the debug package's UI hierarchy. This is not Google-free evidence. |
 | E: AOSP Android 11 / API 30 | `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards | Passed. Android rejected installation with `INSTALL_FAILED_OLDER_SDK`; the package was absent before and after (`PASS 30`). |
 | E: AOSP Android 12 / API 31 | Google-free install and visible launch | Passed. Strict package and account checks passed, installation returned `Success` and, despite `am start -W` reporting `Status: timeout`, the UI check found `FreeFSM` in the debug package (`FreeFSM visible`, `PASS 31`). |
-| E: AOSP Android 17 / API 37 (latest stable) | Google-free install and visible launch | Partial. Strict screening and installation passed. `am start -W` timed out. Android logged `Displayed` for `MainActivity` after 43.201 s, but the focused window was “Settings isn't responding”. The UI check reported `FreeFSM did not appear` (`FAIL 37 status=1`). |
+| E: AOSP Android 17 / API 37 (latest stable) | Google-free install and visible launch | Passed with KVM. Strict screening passed, installation returned `Success` and `MainActivity` cold-started in 565 ms (`Status: ok`). It held focus and the UI hierarchy showed `FreeFSM` in `org.freefsm.android.debug`. |
 | D: supported Google-free physical phone | Strict install and visible launch | Pending for the API 31 minimum build. Only the development phone was authorized. |
 
-The results above come from `matrix-2ab9e06.log`. On the API 37 retry
-(`retry-2ab9e06.log`), Android's activity and window services were unavailable.
-The check stopped before installation (`FAIL 37 status=20`). Visible launch
-on API 37 and the current physical phone check remain open.
+**Emulator coverage is complete.** The API 37 KVM run (`kvm-evidence.log`,
+`kvm-check.log`, `ui1.xml`) reused the cached APK from the API 30 and 31
+checks (`matrix-2ab9e06.log`) without rebuilding. Its SHA-256 matched the
+emulator build above. The development phone used a different APK. The
+Google-free physical check remains pending for the API 31 minimum build.
 
 ### Software emulation without KVM
+
+Earlier API 37 software runs did not verify visible launch. In
+`matrix-2ab9e06.log`, Settings held focus after the launch timed out.
+In `retry-2ab9e06.log`, Android's activity and window services were
+unavailable before installation.
 
 On Linux x86_64 with Android Emulator 37.3.10, `-gpu swangle` let all three
 images boot without KVM. Create a fresh AOSP **default** AVD as in the
