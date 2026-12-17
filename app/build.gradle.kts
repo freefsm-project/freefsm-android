@@ -37,7 +37,7 @@ android {
     }
 
     if (providers.gradleProperty("schedulingCheck").isPresent) {
-        sourceSets["debug"].java.srcDir("src/schedulingCheck/java")
+        sourceSets["debug"].kotlin.srcDir("src/schedulingCheck/java")
     }
 
     buildFeatures {
