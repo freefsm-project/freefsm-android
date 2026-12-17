@@ -2,12 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ANDROID_SERIAL:?Select a clean Google-free test device}"
+[[ $# == 0 || ( $# == 1 && $1 == --reuse ) ]] || exit 2
 device() { adb -s "$ANDROID_SERIAL" "$@"; }
 user=$(device shell am get-current-user)
 [[ $user =~ ^[0-9]+$ ]]
+ready() {
+    [[ $(device shell am get-current-user) == "$user" ]]
+    [[ $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]]
+    device shell dumpsys window policy | grep -E '^[[:space:]]+showing=false$' >/dev/null
+}
 echo "$(device shell getprop ro.product.model), $(device shell getprop ro.build.fingerprint)"
 packages=$(device shell pm list packages --user "$user")
-accounts=$(device shell 'dumpsys account | grep -oE "Accounts:|type=com\.google"')
+accounts=$(device shell 'dumpsys account | grep -oE "^User UserInfo\{[0-9]+:|Accounts:|type=com\.google"' |
+    awk -v header="User UserInfo{$user:" '/^User / { selected = ($0 == header) } selected')
 if [[ $packages != *package:android* || $accounts != *Accounts:* ||
       $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg ||
       $accounts == *type=com.google* ]]; then
@@ -15,19 +22,37 @@ if [[ $packages != *package:android* || $accounts != *Accounts:* ||
     exit 1
 fi
 app=org.freefsm.android.debug
-for apk in app/build/outputs/apk/{debug/app-debug,androidTest/debug/app-debug-androidTest}.apk; do
-    sha256sum "$apk"
-    device install --user "$user" -R -t "$apk"
-done
+apk=app/build/outputs/apk/debug/app-debug.apk
+test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+sha256sum "$apk" "$test_apk"
+ready
+if grep -Fxq "package:$app.test" <<<"$packages"; then
+    echo "Instrumentation already installed" >&2
+    exit 1
+fi
+if [[ ${1:-} == --reuse ]]; then
+    path=$(device shell pm path --user "$user" "$app")
+    [[ $path =~ ^package:/data/app/[A-Za-z0-9./=~_-]+/base\.apk$ ]]
+    installed=$(device shell sha256sum "${path#package:}")
+    [[ ${installed%% *} == "$(sha256sum "$apk" | cut -d' ' -f1)" ]] ||
+        { echo "Installed app differs" >&2; exit 1; }
+    echo "Verified identical installed debug APK"
+else
+    device install --user "$user" -R "$apk"
+fi
+ready
+device install --user "$user" -R -t "$test_apk"
 
 run() {
     local result
+    ready
     result=$(device shell am instrument --user "$user" -w -e class "org.freefsm.android.g5.IsolationTest$1" \
         -e phase "$2" "$app.test/androidx.test.runner.AndroidJUnitRunner")
     echo "$result"
     grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$result"
 }
 run '#lease' lock
+ready
 device shell am force-stop --user "$user" "$app"
 run '#lease' recover
 run '' suite
