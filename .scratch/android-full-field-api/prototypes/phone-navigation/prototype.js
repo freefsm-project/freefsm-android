@@ -7,7 +7,7 @@ const variants = {
 const initialVariant = new URL(location.href).searchParams.get('variant');
 const initialScreen = new URL(location.href).searchParams.get('screen');
 const state = {
-  variant: variants[initialVariant] ? initialVariant : 'A', page: ['job','sync'].includes(initialScreen) ? initialScreen : 'jobs', scenario: 'online',
+  variant: 'A', page: 'document', sectionStudy: ['A','B','C'].includes(initialVariant)?initialVariant:'A', scenario: 'online',
   section: new URL(location.href).searchParams.get('section') === 'Billing' ? 'Billing' : 'Work', menu: false, filter: 'Daily', timer: 'Job 1042', timerPending: false,
   notes: 'Check inlet seal and record pressure.', conflict: false, document: 'Invoice',
   docState: 'Draft', setup: 0, pinned: false, paymentPending: false, serviceEntry: false, subtask: false, recoveryIndex: 0,
@@ -24,8 +24,8 @@ state.editor = null;
 state.lineDraft = null;
 state.lineIndex = null;
 const currentDocument = () => state.documents.find(d => d.id === state.activeDocument);
-const total = document => document.lines.reduce((sum, line) => sum + line.quantity * line.rate, 0);
-const money = value => new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'}).format(value);
+const total = d => pricing(d).total;
+const money = value => new Intl.NumberFormat(undefined, {style:'currency', currency:'USD',currencyDisplay:'code'}).format(value);
 function selectDocument(id) { state.activeDocument=id; state.document=currentDocument().kind; state.page='document'; }
 function queueDocument(title, detail = 'Pending sync · server has not confirmed this action') {
   const document=currentDocument(); enqueue(`${title} · ${document.number || 'New '+document.kind}`, detail);
@@ -44,6 +44,7 @@ function enqueue(title, detail = 'Pending sync · server has not confirmed this 
   tell(`${title}: saved to the simulated queue.`);
 }
 function navigate(page) {
+  if(state.flow) return leaveReview(page);
   if (state.editor && !['documentEditor','lineEditor','pricebook'].includes(page)) {
     review('Leave this draft?', 'Unsaved document edits will be discarded. Cancel to keep editing.', () => {state.editor=null;state.lineDraft=null;state.page=page;state.menu=false;});
     return;
@@ -61,9 +62,9 @@ function navigation() {
   return `<nav class="nav" aria-label="App destinations">${[['Jobs','jobs'],['Time','time'],['Sync','sync'],['Account','account']].map(([name,page]) => button(name, `data-go="${page}" ${state.page === page ? 'aria-current="page"' : ''}`)).join('')}</nav>`;
 }
 function render() {
-  const [name, description] = variants[state.variant];
-  document.querySelector('#variant-title').textContent = `${state.variant} · ${name}`;
-  document.querySelector('#variant-label').textContent = `${state.variant} · ${name}`;
+  const [name, description] = layouts[state.sectionStudy];
+  document.querySelector('#variant-title').textContent = `${state.sectionStudy} · ${name}`;
+  document.querySelector('#variant-label').textContent = `${state.sectionStudy} · ${name}`;
   document.querySelector('#variant-description').textContent = description;
   const connection = connected() ? 'Online · updated 09:12 (sample)' : state.scenario === 'expired' ? 'Offline authorization expired' : 'Offline · updated 08:40 · lease 6h left';
   const tools = state.variant === 'A' ? '' : state.variant === 'B'
@@ -79,7 +80,8 @@ function render() {
     `<div class="content">${state.scenario === 'expired' && state.page !== 'connect' ? expired : (screens[state.page] || jobsScreen)()}</div>` +
     (state.scenario !== 'expired' && canBill() && state.page === 'documentEditor' ? `<div class="editor-actions"><span class="muted">${money(total(state.editor))} · not yet saved</span>${action('Save changes','saveDocument','primary')}</div>` : '') +
     (state.scenario !== 'expired' && canBill() && state.page === 'lineEditor' ? `<div class="editor-actions"><span class="muted">Return to document draft</span>${action('Apply line','applyLine','primary')}</div>` : '') +
-    (state.variant === 'A' && state.scenario !== 'expired' && state.page !== 'connect' ? navigation() : '');
+    reviewFooter() + (state.variant === 'A' && state.scenario !== 'expired' && state.page !== 'connect' ? navigation() : '');
+  afterPaint();
   const visibleState = {...state};
   if (state.scenario === 'expired') { visibleState.notes = '[locked in simulated app]'; }
   document.querySelector('#state').textContent = JSON.stringify(visibleState, null, 2);
@@ -231,7 +233,7 @@ document.addEventListener('click', event => {
   if(element.dataset.filter){state.filter=element.dataset.filter;render();}
   if(element.dataset.document){selectDocument(element.dataset.document);render();}
   if(element.dataset.recovery!==undefined){state.recoveryIndex=Number(element.dataset.recovery);navigate('recovery');}
-  if(element.dataset.provenance){review('Conversion history',`${element.dataset.provenance} → INV-0184. This represents an authorized source snapshot, not an ordinary editable converted Estimate.`,()=>tell('Conversion provenance inspected.'));}
+  if(element.dataset.provenance){review('Conversion history',`${element.dataset.provenance} → ${state.documents.find(d=>d.source===element.dataset.provenance).number}. This represents an authorized source snapshot, not an ordinary editable converted Estimate.`,()=>tell('Conversion provenance inspected.'));}
   if(element.dataset.editLine!==undefined){state.lineIndex=Number(element.dataset.editLine);state.lineDraft={...state.editor.lines[state.lineIndex]};state.page='lineEditor';render();}
   if(element.dataset.catalog!==undefined){state.lineIndex=null;state.lineDraft={...catalog[Number(element.dataset.catalog)]};state.page='lineEditor';render();}
   if(element.dataset.action){const result=handlers[element.dataset.action]?.();if(result!==false)render();}
@@ -250,9 +252,9 @@ document.querySelector('#scenario').onchange = event => {
   if(state.scenario==='conflict')handlers.seedConflict();render();
 };
 function switchVariant(delta) {
-  const keys=Object.keys(variants);state.variant=keys[(keys.indexOf(state.variant)+delta+keys.length)%keys.length];
-  if(state.page==='job')state.section=state.variant==='C'?'Index':state.variant==='A'?'Overview':'Work';
-  const url=new URL(location.href);url.searchParams.set('variant',state.variant);history.replaceState(null,'',url);render();
+  const keys=Object.keys(layouts);state.sectionStudy=keys[(keys.indexOf(state.sectionStudy)+delta+keys.length)%keys.length];
+  if(state.flow) state.flow.step=0;
+  const url=new URL(location.href);url.searchParams.set('variant',state.sectionStudy);history.replaceState(null,'',url);render();
 }
 document.querySelector('#previous').onclick=()=>switchVariant(-1);
 document.querySelector('#next').onclick=()=>switchVariant(1);
@@ -262,4 +264,3 @@ document.addEventListener('keydown',event=>{
   if(document.querySelector('#review').open || event.target.closest('input,textarea,select,[contenteditable]'))return;
   if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();switchVariant(event.key==='ArrowRight'?1:-1);}
 });
-render();
