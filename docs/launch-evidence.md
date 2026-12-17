@@ -3,19 +3,48 @@
 ## Android 12 minimum — current build
 
 2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · unpaired, local
-launch. APK SHA-256: `ba75a9a75702ff25496ab222a06419092ce420709d8ccf98f84d413f865eac74`.
+launch (no server). APK SHA-256 by run:
+
+- Local build and development phone: `ba75a9a75702ff25496ab222a06419092ce420709d8ccf98f84d413f865eac74`.
+- AOSP x86_64 emulators at `2ab9e06`: `9ea5741201ef4bf6bbd9b83b3e401750718acb7a7718abe16682dd596315c9f8`.
 
 | Scenario | Expected | Observed |
 | --- | --- | --- |
 | Debug APK | Minimum API 31, target API 37, launcher entry point | Passed. `scripts/check-launch` assembled the APK and Build Tools 37.0.0 confirmed both levels and `org.freefsm.android.MainActivity`. |
 | Development only: Pixel 4 XL, CalyxOS Android 12 / API 31 with microG | Strict mode refuses; `--development` installs and shows FreeFSM | Passed. Strict screening refused before installation. First install and in-place update for the current user both returned `Success`, `Status: ok` and `FreeFSM visible` in the debug package's UI hierarchy. This is not Google-free evidence. |
-| E: AOSP Android 11 / API 30 | `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards | Not run. |
-| E: AOSP Android 12 / API 31 and latest stable Android 17 / API 37 | Google-free install and visible launch on each | Not run. |
-| D: supported Google-free physical phone | Strict install and visible launch | Pending for this APK. Only the development phone was authorized. |
+| E: AOSP Android 11 / API 30 | `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards | Passed. Android rejected installation with `INSTALL_FAILED_OLDER_SDK`; the package was absent before and after (`PASS 30`). |
+| E: AOSP Android 12 / API 31 | Google-free install and visible launch | Passed. Strict package and account checks passed, installation returned `Success` and, despite `am start -W` reporting `Status: timeout`, the UI check found `FreeFSM` in the debug package (`FreeFSM visible`, `PASS 31`). |
+| E: AOSP Android 17 / API 37 (latest stable) | Google-free install and visible launch | Partial. Strict screening and installation passed. `am start -W` timed out. Android logged `Displayed` for `MainActivity` after 43.201 s, but the focused window was “Settings isn't responding”. The UI check reported `FreeFSM did not appear` (`FAIL 37 status=1`). |
+| D: supported Google-free physical phone | Strict install and visible launch | Pending for the API 31 minimum build. Only the development phone was authorized. |
 
-The local SDK lacks the emulator and system images, and `/dev/kvm` is
-unavailable. Run the [device checks](../README.md#device-checks) on a working
-emulator host and a fresh Google-free phone.
+The results above come from `matrix-2ab9e06.log`. On the API 37 retry
+(`retry-2ab9e06.log`), Android's activity and window services were unavailable.
+The check stopped before installation (`FAIL 37 status=20`). Visible launch
+on API 37 and the current physical phone check remain open.
+
+### Software emulation without KVM
+
+On Linux x86_64 with Android Emulator 37.3.10, `-gpu swangle` let all three
+images boot without KVM. Create a fresh AOSP **default** AVD as in the
+[device checks](../README.md#device-checks), then replace the emulator command
+with the following (`api` is `30`, `31` or `37.0`):
+
+```sh
+ANDROID_I_WANT_MY_TCG=yes "$ANDROID_HOME/emulator/emulator" \
+  -avd "freefsm-$api" -accel off -gpu swangle -no-window -no-snapshot \
+  -no-audio -cores 2 -memory 2048 -skin 480x800 -no-boot-anim
+```
+
+Boot took about 5–7 minutes. In another terminal, set `SERIAL` to the AVD
+from `adb devices` and `api` to the same image version. Once
+`adb -s "$SERIAL" shell getprop sys.boot_completed` returns `1`, run:
+
+```sh
+adb -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP
+adb -s "$SERIAL" shell wm dismiss-keyguard
+adb -s "$SERIAL" shell input keyevent HOME
+scripts/check-launch "$SERIAL" "${api%%.*}"
+```
 
 ## Historical only — Android 14 minimum (before baseline change)
 
