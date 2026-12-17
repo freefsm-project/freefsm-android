@@ -1,4 +1,23 @@
-# Google-free launch — [#15](https://github.com/freefsm-project/freefsm-android/issues/15)
+# Launch evidence — [#15](https://github.com/freefsm-project/freefsm-android/issues/15)
+
+## Android 12 minimum — current build
+
+2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · unpaired, local
+launch. APK SHA-256: `ba75a9a75702ff25496ab222a06419092ce420709d8ccf98f84d413f865eac74`.
+
+| Scenario | Expected | Observed |
+| --- | --- | --- |
+| Debug APK | Minimum API 31, target API 37, launcher entry point | Passed. `scripts/check-launch` assembled the APK and Build Tools 37.0.0 confirmed both levels and `org.freefsm.android.MainActivity`. |
+| Development only: Pixel 4 XL, CalyxOS Android 12 / API 31 with microG | Strict mode refuses; `--development` installs and shows FreeFSM | Passed. Strict screening refused before installation. First install and in-place update for the current user both returned `Success`, `Status: ok` and `FreeFSM visible` in the debug package's UI hierarchy. This is not Google-free evidence. |
+| E: AOSP Android 11 / API 30 | `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards | Not run. |
+| E: AOSP Android 12 / API 31 and latest stable Android 17 / API 37 | Google-free install and visible launch on each | Not run. |
+| D: supported Google-free physical phone | Strict install and visible launch | Pending for this APK. Only the development phone was authorized. |
+
+The local SDK lacks the emulator and system images, and `/dev/kvm` is
+unavailable. Run the [device checks](../README.md#device-checks) on a working
+emulator host and a fresh Google-free phone.
+
+## Historical only — Android 14 minimum (before baseline change)
 
 2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · server: not
 applicable (unpaired, local launch). **Physical check passed.** Required

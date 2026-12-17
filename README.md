@@ -17,18 +17,32 @@ scripts/check-launch
 
 This runs `./gradlew :app:assembleDebug`, prints the SHA-256 of
 `app/build/outputs/apk/debug/app-debug.apk` and checks the packaged debug ID,
-minimum API 34, target API 37 and launcher with `aapt2`. This is a build check
+minimum Android 12 (API 31), target API 37 and launcher with `aapt2`. This is a build check
 only. The debug ID is separate from the release ID.
+
+## Everyday development
+
+For the authorized Pixel 4 XL running CalyxOS Android 12 with microG, unlock
+the intended profile and use its device serial from `adb devices`:
+
+```sh
+scripts/check-launch --development "$SERIAL" 31
+```
+
+This installs or updates the debug APK for the current Android user with
+`adb install -r` (keeps app data), starts the launcher and checks for visible
+FreeFSM text. It skips Google package and account screening. **Development
+runs do not count as Google-free verification.**
 
 ## Device checks
 
 Use fresh, unlocked test devices with USB debugging authorized. Choose AOSP
 **default** system images, not Google APIs or Play Store images. For example,
-using the SDK command-line tools on Linux x86-64, repeat for `33`, `34` and
+using the SDK command-line tools on Linux x86-64, repeat for `30`, `31` and
 `37.0` (the Android 17 AOSP image). Use the host's supported ABI.
 
 ```sh
-api=34
+api=31
 image="system-images;android-$api;default;x86_64"
 sdkmanager emulator "$image"
 avdmanager create avd -n "freefsm-$api" -k "$image" -d pixel_6
@@ -39,12 +53,12 @@ After boot, unlock the device and get its serial from `adb devices`. In a
 second terminal, supply that serial and the expected **integer** API:
 
 ```sh
-scripts/check-launch emulator-5554 34
+scripts/check-launch emulator-5554 31
 ```
 
-* Below 34, require `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards.
-  Use API 33 for the adjacent boundary.
-* On API 34 and latest stable, require a successful install and visible
+* Below 31, require `INSTALL_FAILED_OLDER_SDK` and no debug package afterwards.
+  Use Android 11 (API 30) for the adjacent boundary.
+* On API 31 and latest stable (API 37), require a successful install and visible
   FreeFSM text in the launched app's UI hierarchy. Repeat on a supported
   physical Google-free phone with its own serial and API. Confirm the OS
   has no Play Services, microG or Google account before testing; the script
