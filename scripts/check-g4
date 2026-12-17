@@ -21,7 +21,7 @@ user=$(device shell am get-current-user)
 [[ $user =~ ^[0-9]+$ ]]
 ready() {
     [[ $(device shell am get-current-user) == "$user" &&
-       $(device shell cmd user is-user-unlocked "$user") == true ]]
+       $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]]
 }
 screen() {
     local packages accounts
