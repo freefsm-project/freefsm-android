@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
 serial=${ANDROID_SERIAL:?Set ANDROID_SERIAL to the dedicated test device}
 if [[ ${1:-} == --reboot-test-phone ]]; then
     shift
@@ -8,12 +7,23 @@ elif [[ ! $serial =~ ^emulator-[0-9]+$ ]]; then
     echo "Requires a disposable emulator or explicit --reboot-test-phone" >&2
     exit 2
 fi
-manual=false
-if [[ ${1:-} == --manual-reboot ]]; then
-    manual=true
+install_flag=-R
+if [[ ${1:-} == --update-existing ]]; then
+    install_flag=-r
     shift
 fi
-(( $# == 0 )) || exit 2
+mode=auto
+if (( $# )); then
+    [[ $# == 2 && ( $1 == --prepare || $1 == --resume ) ]] || exit 2
+    mode=${1#--}
+    state=$(realpath -m "$2")
+    if [[ $mode == prepare ]]; then
+        [[ ! -e $state ]] || { echo "Choose a new checkpoint file" >&2; exit 1; }
+    else
+        [[ $install_flag == -R ]] || exit 2
+    fi
+fi
+cd "$(dirname "$0")/.."
 device() { adb -s "$serial" "$@"; }
 package=org.freefsm.android.debug
 runner=$package.test/androidx.test.runner.AndroidJUnitRunner
@@ -37,20 +47,38 @@ screen() {
     fi
     echo "Google-free screening passed for user $user"
 }
-device shell getprop ro.build.fingerprint
-screen
-for apk in app/build/outputs/apk/{debug/app-debug,androidTest/debug/app-debug-androidTest}.apk; do
-    sha256sum "$apk"
-    ready
-    # Replacing an existing APK could update code shared by another user.
-    device install --user "$user" -R -t "$apk"
-done
-
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+tmp=$(mktemp -d)
+log=$tmp/log
+trap 'rm -rf "$tmp"' EXIT
+apks=(app/build/outputs/apk/{debug/app-debug,androidTest/debug/app-debug-androidTest}.apk)
+signer() {
+    "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$1" |
+        awk '/Signer.*certificate SHA-256 digest:/ { print $NF }'
+}
+check_install() {
+    local name=$1 apk=$2 users path expected actual
+    # APK code is shared. Refuse replacement unless only this user has it.
+    users=$(device shell "dumpsys package $name | grep -E 'User [0-9]+: .*installed=true'" |
+        awk '{print $2}')
+    [[ $users == "$user:" ]] ||
+        { echo "Cannot verify exclusive install of $name for user $user" >&2; exit 1; }
+    path=$(device shell pm path --user "$user" "$name")
+    [[ $path =~ ^package:/data/app/[A-Za-z0-9./=~_-]+/base\.apk$ ]]
+    device exec-out cat "${path#package:}" >"$tmp/installed.apk"
+    if [[ $mode == resume ]]; then
+        cmp "$apk" "$tmp/installed.apk"
+    else
+        expected=$(signer "$apk")
+        actual=$(signer "$tmp/installed.apk")
+        [[ $expected =~ ^[0-9a-f]{64}$ && $actual == "$expected" ]] ||
+            { echo "Signer mismatch for $name" >&2; exit 1; }
+    fi
+}
+operation=
 phase() {
     ready
-    device shell am instrument --user "$user" -w -r -e class org.freefsm.android.g4.TransferProof -e g4Phase "$1" "$runner"
+    device shell am instrument --user "$user" -w -r -e class org.freefsm.android.g4.TransferProof \
+        -e g4Phase "$1" -e g4Operation "${operation:-new}" "$runner"
 }
 interrupt() {
     : >"$log"
@@ -65,13 +93,9 @@ interrupt() {
     grep -q "g4=READY $1" "$log"
     ready
     kill -0 "$pid"
-    if [[ $1 == resume ]]; then
+    if [[ $1 == resume && $mode == auto ]]; then
         echo "Waiting for reboot and unlock of foreground user $user"
-        if $manual; then
-            echo "Restart the device manually now (within two minutes)."
-        else
-            device reboot
-        fi
+        device reboot
     else
         device shell am force-stop --user "$user" "$package"
     fi
@@ -101,12 +125,48 @@ wait_for_reboot() {
     echo "Timed out waiting for reboot and unlocked foreground user $user" >&2
     exit 1
 }
-interrupt capture
-boot=$(boot_count)
-[[ $boot =~ ^[0-9]+$ ]]
-interrupt resume
-wait_for_reboot
+device shell getprop ro.build.fingerprint
+hashes=$(sha256sum "${apks[@]}")
+echo "$hashes"
+identity=$(printf '%s\n' "$serial" "$user" "$hashes" | sha256sum)
+if [[ $mode == resume ]]; then
+    mapfile -t saved <"$state"
+    [[ ${#saved[@]} == 3 && ${saved[0]} == "$identity" && ${saved[1]} =~ ^[0-9]+$ &&
+       ${saved[2]} =~ ^[0-9a-f-]{36}$ ]] ||
+        { echo "Checkpoint, device, foreground user or build mismatch" >&2; exit 1; }
+    boot=${saved[1]}
+    operation=${saved[2]}
+    after=$(boot_count)
+    [[ $after =~ ^[0-9]+$ && $after -gt $boot ]] || { echo "Reboot required" >&2; exit 1; }
+    echo "Boot count $boot -> $after"
+else
+    screen
+    if [[ $install_flag == -r ]]; then
+        check_install "$package" "${apks[0]}"
+        check_install "$package.test" "${apks[1]}"
+    fi
+    for apk in "${apks[@]}"; do
+        ready
+        device install --user "$user" "$install_flag" -t "$apk"
+    done
+    interrupt capture
+    boot=$(boot_count)
+    [[ $boot =~ ^[0-9]+$ ]]
+    interrupt resume
+    operation=$(sed -n 's/^INSTRUMENTATION_STATUS: g4Operation=//p' "$log")
+    [[ $operation =~ ^[0-9a-f-]{36}$ ]]
+    if [[ $mode == prepare ]]; then
+        (umask 077; set -C; printf '%s\n' "$identity" "$boot" "$operation" >"$state")
+        echo "G4 prepared. Reboot manually, unlock user $user and run --resume."
+        exit 0
+    fi
+    wait_for_reboot
+fi
 screen
+if [[ $mode == resume ]]; then
+    check_install "$package" "${apks[0]}"
+    check_install "$package.test" "${apks[1]}"
+fi
 verify complete
 interrupt publish
 verify recover
