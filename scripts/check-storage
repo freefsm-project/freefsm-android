@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mode=emulator
+if (( $# )); then
+    [[ $# == 3 && ( $1 == prepare || $1 == resume ) && $2 =~ ^[0-9]+$ ]] ||
+        { echo "Usage: $0 [prepare|resume USER_ID STATE_FILE]" >&2; exit 2; }
+    mode=$1
+    user=$2
+    state=$(realpath -m "$3")
+fi
+cd "$(dirname "$0")/../proofs/storage/build/outputs/apk"
+package=org.freefsm.proof.storage
+device() { timeout 60 adb -s "${ANDROID_SERIAL:?Set the isolated test device serial}" "$@"; }
+boot_id() { device shell cat /proc/sys/kernel/random/boot_id; }
+require_profile() {
+    [[ $(device shell am get-current-user) == "$user" &&
+       $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]] ||
+        { echo "Expected unlocked foreground user $user" >&2; exit 1; }
+}
+if [[ $mode == emulator ]]; then
+    [[ ${ANDROID_SERIAL:?} =~ ^emulator-[0-9]+$ ]]
+    [[ $(device shell getprop ro.kernel.qemu) == 1 ]]
+    user=$(device shell am get-current-user)
+    [[ $user =~ ^[0-9]+$ ]]
+else
+    identity=$(printf '%s\n' "${ANDROID_SERIAL:?}" "$user" | sha256sum)
+    if [[ $mode == resume ]]; then
+        mapfile -t saved < "$state"
+        [[ ${saved[0]} == "$identity" ]] || { echo "Device/profile mismatch" >&2; exit 1; }
+        boot=${saved[1]}
+    else
+        [[ ! -e $state ]] || { echo "Use a new state file" >&2; exit 1; }
+    fi
+fi
+require_profile
+packages=$(device shell pm list packages --user "$user")
+accounts=$(device shell 'dumpsys account | grep -oE "^User UserInfo\{[0-9]+:|Accounts:|type=com\.google"' |
+    awk -v header="User UserInfo{$user:" '/^User / { selected = ($0 == header) } selected')
+[[ $packages == *package:android* && $accounts == *Accounts:* &&
+   ! $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg &&
+   $accounts != *type=com.google* ]] || { echo "Cannot establish Google-free environment"; exit 1; }
+device shell getprop ro.build.fingerprint
+sha256sum */debug/*.apk
+phase() {
+    require_profile
+    result=$(device shell am instrument --user "$user" -w -e phase "$1" "$package/.StorageProof")
+    echo "$result"
+    grep -Fqx "INSTRUMENTATION_RESULT: passed=$1" <<<"$result"
+    grep -Fqx 'INSTRUMENTATION_CODE: -1' <<<"$result"
+}
+if [[ $mode != resume ]]; then
+    boot=$(boot_id)
+    [[ -n $boot ]]
+    require_profile
+    device install --user "$user" -R baseline/debug/storage-baseline-debug.apk
+    phase seed
+    require_profile
+    device shell am force-stop --user "$user" "$package"
+    phase reopen
+    if [[ $mode == prepare ]]; then
+        (umask 077; set -C; printf '%s\n' "$identity" "$boot" > "$state")
+        echo "G1 ready for shared operator reboot"
+        exit 0
+    fi
+    require_profile
+    device reboot
+    deadline=$((SECONDS + 240))
+    until current=$(boot_id 2>/dev/null) && [[ -n $current && $current != "$boot" &&
+          $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
+        (( SECONDS < deadline )) || exit 1
+        sleep 2
+    done
+    [[ $(device shell am get-current-user) == "$user" ]]
+    device shell wm dismiss-keyguard
+fi
+new_boot=$(boot_id)
+[[ -n $boot && -n $new_boot && $new_boot != "$boot" ]] ||
+    { echo "Expected a new boot before resume" >&2; exit 1; }
+echo "Boot ID changed"
+phase reboot
+require_profile
+device install --user "$user" -r upgrade/debug/storage-upgrade-debug.apk
+phase rollback
+phase upgrade
+phase upgradedReopen

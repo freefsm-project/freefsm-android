@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+trap 'echo "G3 failed at line $LINENO" >&2' ERR
+cd "$(dirname "$0")"
+[[ ${ANDROID_SERIAL:-} =~ ^emulator-[0-9]+$ ]]
+device() { timeout 20 adb -s "$ANDROID_SERIAL" "$@"; }
+[[ $(device shell getprop ro.kernel.qemu) == 1 ]]
+[[ $(device shell getprop ro.build.version.codename) == REL ]]
+device shell getprop ro.build.fingerprint
+packages=$(device shell pm list packages -u)
+accounts=$(device shell 'dumpsys account | grep -Eo "Accounts:|type=com\.google"')
+[[ $packages == *package:android* && $accounts == *Accounts:* ]]
+[[ ! $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg ]]
+[[ $accounts != *type=com.google* ]]
+
+pkg=org.freefsm.proof.g3
+apk=build/outputs/apk/debug/g3-debug.apk
+sha256sum "$apk"
+device install -R "$apk"
+trace() { device shell run-as "$pkg" cat files/trace; }
+boot() { device shell cat /proc/sys/kernel/random/boot_id; }
+offline() { device shell dumpsys connectivity | grep -i 'active default network: none'; }
+id=
+for scenario in return kill reboot; do
+    echo "$scenario"
+    device shell cmd connectivity airplane-mode enable
+    device shell svc wifi disable
+    device shell svc data disable
+    sleep 5
+    offline
+    device shell am start -n "$pkg/.Schedule"
+    sleep 5
+    queued=$(trace)
+    echo "$queued"
+    offline
+    first=${queued%%$'\n'*}
+    [[ $first != "queued $id" ]]
+    [[ $first =~ ^queued\ ([a-f0-9-]+)$ ]]
+    id=${BASH_REMATCH[1]}
+    pending="^queued $id("$'\n'"offline-retry $id)*$"
+    [[ $queued =~ $pending ]]
+    case "$scenario" in
+        kill)
+            pid=$(device shell pidof "$pkg")
+            device shell am kill "$pkg"
+            sleep 2
+            after=$(device shell "pidof $pkg || true")
+            echo "Background PID $pid -> ${after:-gone}"
+            [[ $after != "$pid" ]]
+            ;;
+        reboot)
+            before=$(boot)
+            device reboot
+            deadline=$((SECONDS + 180))
+            until after=$(boot 2>/dev/null) && [[ -n $after && $after != "$before" &&
+                     $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
+                (( SECONDS < deadline )) || exit 1
+                sleep 2
+            done
+            device shell wm dismiss-keyguard
+            echo "Boot ID changed"
+            ;;
+    esac
+    [[ $(trace) =~ $pending ]]
+    offline
+    echo "Standby bucket: $(device shell am get-standby-bucket "$pkg")"
+    start=$(date +%s%3N)
+    device shell cmd connectivity airplane-mode disable
+    device shell svc wifi enable
+    device shell svc data enable
+    deadline=$((SECONDS + 120))
+    while [[ $(trace) =~ $pending ]]; do
+        if (( SECONDS >= deadline )); then
+            trace
+            device shell dumpsys jobscheduler "$pkg" | grep -E 'constraints:|Standby|Ready:|Network: [0-9]+$'
+            device shell dumpsys connectivity | grep -i 'active default network'
+            device logcat -d -s WM-WorkerWrapper WM-SystemJobService AndroidRuntime | tail -40
+            exit 1
+        fi
+        sleep 1
+    done
+    result=$(trace)
+    echo "$result"
+    [[ $result == *$'\n'"authorized $id empty-input connected" ]]
+    [[ ${result%$'\n'*} =~ $pending ]]
+    echo "Observed within $(($(date +%s%3N) - start)) ms of enabling network"
+done
