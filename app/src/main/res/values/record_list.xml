@@ -1,0 +1,11 @@
+<resources>
+    <string name="record_list_loading">Loading records…</string>
+    <string name="record_list_failed">Could not load records.</string>
+    <string name="record_list_retry">Retry</string>
+    <string name="record_list_empty">No records</string>
+    <string name="record_list_no_matches">No matches</string>
+    <string name="record_list_clear_filters">Clear filters</string>
+    <string name="record_list_cached">Cached records</string>
+    <string name="record_list_updating">Updating cached records…</string>
+    <string name="record_list_last_sync">Last sync: %1$s</string>
+</resources>
