@@ -101,10 +101,32 @@ class PairingStoreTest {
         inject(id, "UPDATE Pending SET format = 1 WHERE format = 99")
         inject(id, "PRAGMA user_version = 99")
         assertThrows(IllegalStateException::class.java) { PairingStore.open(context, id).close() }
-        inject(id, "PRAGMA user_version = 1")
+        inject(id, "PRAGMA user_version = 2")
         PairingStore.open(context, id).use {
             assertArrayEquals(intent, it.read().pending.single().bytes)
             assertArrayEquals(credential, it.credential())
+        }
+    }
+
+    @Test fun upgradeAddsOfflineEditsWithoutReinterpretingVersionOneIntent() {
+        val id = UUID.randomUUID()
+        val row = Confirmed("tile", "Blue", "original")
+        PairingStore.create(context, id, credential).use {
+            it.replaceConfirmed(listOf(row), "cursor")
+            it.savePending(operation, intent)
+        }
+        // Restore the exported v1 layout: only the Edit table and its index were added in v2.
+        inject(id, "DROP TABLE Edit")
+        inject(id, "UPDATE room_master_table SET identity_hash = '713cbdb99f9dd41bc6d40565be62625e'")
+        inject(id, "PRAGMA user_version = 1")
+        PairingStore.open(context, id).use {
+            assertEquals(row, it.read().confirmed.single())
+            assertEquals("cursor", it.read().cursor)
+            assertTrue(it.read().edits.isEmpty())
+            assertEquals(operation, it.read().pending.single().id)
+            assertArrayEquals(intent, it.read().pending.single().bytes)
+            assertEquals(org.freefsm.android.WriteResult.Committed,
+                it.save(UUID.randomUUID(), it.text("tile").copy(content = "Green")))
         }
     }
 

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${ANDROID_SERIAL:?} =~ ^emulator-[0-9]+$ ]]
+bash "$(dirname "$0")/check-records"
+package=org.freefsm.android.debug.records
+device() { timeout 120 adb -s "$ANDROID_SERIAL" "$@"; }
+run() {
+    local class=$1
+    shift
+    result=$(device shell am instrument -w -r -e class "org.freefsm.android.storage.$class" \
+        "$@" "$package.test/androidx.test.runner.AndroidJUnitRunner")
+    echo "$result"
+}
+run 'OfflineSaveTest,org.freefsm.android.storage.OfflineFormTest#storageFullKeepsInputAndAllowsOneDurableRetry'
+grep -Fq 'OK (3 tests)' <<<"$result"
+for boundary in before after; do
+    pairing=$(cat /proc/sys/kernel/random/uuid)
+    run 'OfflineFormTest#processDeath' -e pairing "$pairing" -e boundary "$boundary"
+    grep -Fq "boundary=$boundary" <<<"$result"
+    grep -Fq 'Process crashed' <<<"$result"
+    operation=$(sed -n 's/^INSTRUMENTATION_STATUS: operation=\([a-f0-9-]*\)$/\1/p' <<<"$result")
+    [[ ${#operation} == 36 ]]
+    device shell am force-stop "$package"
+    phase=empty
+    if [[ $boundary == after ]]; then phase=saved; fi
+    run 'OfflineFormTest#processDeath' -e pairing "$pairing" -e operation "$operation" -e boundary "$phase"
+    grep -Fq 'OK (1 test)' <<<"$result"
+done

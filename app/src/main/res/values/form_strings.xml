@@ -1,6 +1,9 @@
 <resources>
     <string name="form_save">Save</string>
     <string name="form_saving">Saving…</string>
+    <string name="form_full">Storage full. Free space on this device and save again.</string>
+    <string name="form_failed">Could not save on this device. Try again.</string>
+    <string name="form_stale">Not saved. The record has changed. Review the latest version before editing again.</string>
     <string name="form_draft">Draft · Not submitted</string>
     <string name="form_unsaved">Unsaved changes</string>
     <string name="form_pending">Saved on device · Pending sync</string>

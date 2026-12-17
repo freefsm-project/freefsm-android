@@ -1,6 +1,10 @@
 package org.freefsm.android.storage
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
+import org.freefsm.android.OfflineText
+import org.freefsm.android.WriteResult
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.room.Room
@@ -28,6 +32,36 @@ internal class PairingStore private constructor(
 
     fun savePending(id: UUID, bytes: ByteArray) = records.insert(Pending(id, INTENT_FORMAT, bytes))
 
+    fun text(target: String): OfflineText = database.runInTransaction<OfflineText> {
+        checkNotNull(projection(target))
+    }
+
+    private fun projection(target: String): OfflineText? {
+        val confirmed = records.confirmed(target) ?: return null
+        val edit = records.latest(target)
+        return OfflineText(target, edit?.revision ?: confirmed.revision, edit?.id,
+            edit?.content ?: confirmed.content)
+    }
+
+    fun save(id: UUID, change: OfflineText, beforeCommit: () -> Unit = {}): WriteResult = try {
+        database.runInTransaction<WriteResult> {
+            val current = projection(change.target)
+            if (current == null || current.previous != change.previous || current.revision != change.revision) {
+                return@runInTransaction WriteResult.Stale
+            }
+            savePending(id, change.content.encodeToByteArray(throwOnInvalidSequence = true))
+            records.insert(Edit(id, change.target, change.revision, change.previous, change.content))
+            beforeCommit()
+            WriteResult.Committed
+        }
+    } catch (_: SQLiteFullException) {
+        WriteResult.Full
+    } catch (_: SQLiteException) {
+        WriteResult.Failed
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        WriteResult.Failed
+    }
+
     fun replaceConfirmed(rows: List<Confirmed>, cursor: String) = database.runInTransaction {
         records.clearConfirmed()
         records.insert(rows)
@@ -35,7 +69,7 @@ internal class PairingStore private constructor(
     }
 
     fun read(): LocalState = database.runInTransaction<LocalState> {
-        LocalState(records.confirmed(), records.cursor(), records.pending())
+        LocalState(records.confirmed(), records.cursor(), records.pending(), records.edits())
     }
 
     override fun close() {

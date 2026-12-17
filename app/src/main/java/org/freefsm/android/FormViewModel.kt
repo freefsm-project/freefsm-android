@@ -30,11 +30,13 @@ data class FormState<K>(
 class FormViewModel<K>(
     initial: Map<K, String>,
     draft: Map<K, String> = emptyMap(),
+    receipt: FormReceipt? = null,
     private val submit: suspend (Map<K, String>) -> SaveResult<K>,
 ) : ViewModel() {
     private var baseline = initial.toMap()
     private val current = MutableStateFlow(
-        FormState(baseline + draft, dirty = baseline + draft != baseline, draft = draft.isNotEmpty())
+        FormState(baseline + draft, dirty = baseline + draft != baseline,
+            draft = draft.isNotEmpty(), receipt = receipt)
     )
     val state = current.asStateFlow()
 
