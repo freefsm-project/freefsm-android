@@ -2,32 +2,55 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 serial=${ANDROID_SERIAL:?Set ANDROID_SERIAL to the dedicated test device}
-if [[ $serial != emulator-* && ${1:-} != --reboot-test-phone ]]; then
+if [[ ${1:-} == --reboot-test-phone ]]; then
+    shift
+elif [[ ! $serial =~ ^emulator-[0-9]+$ ]]; then
     echo "Requires a disposable emulator or explicit --reboot-test-phone" >&2
     exit 2
 fi
+manual=false
+if [[ ${1:-} == --manual-reboot ]]; then
+    manual=true
+    shift
+fi
+(( $# == 0 )) || exit 2
 device() { adb -s "$serial" "$@"; }
 package=org.freefsm.android.debug
 runner=$package.test/androidx.test.runner.AndroidJUnitRunner
-[[ $(device shell am get-current-user) == 0 ]]
+user=$(device shell am get-current-user)
+[[ $user =~ ^[0-9]+$ ]]
+ready() {
+    [[ $(device shell am get-current-user) == "$user" &&
+       $(device shell cmd user is-user-unlocked "$user") == true ]]
+}
+screen() {
+    local packages accounts
+    ready
+    packages=$(device shell pm list packages --user "$user")
+    accounts=$(device shell 'dumpsys account | grep -oE "^User UserInfo\{[0-9]+:|Accounts:|type=com\.google"' |
+        awk -v header="User UserInfo{$user:" '/^User / { selected = ($0 == header) } selected')
+    if [[ $packages != *package:android* || $accounts != *Accounts:* ||
+          $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg ||
+          $accounts == *type=com.google* ]]; then
+        echo "Cannot establish Google-free environment for user $user" >&2
+        exit 1
+    fi
+    echo "Google-free screening passed for user $user"
+}
 device shell getprop ro.build.fingerprint
-packages=$(device shell pm list packages --user 0)
-accounts=$(device shell 'dumpsys account | grep -oE "Accounts:|type=com\.google"')
-if [[ $packages != *package:android* || $accounts != *Accounts:* ||
-      $packages =~ com\.google\.android\.(gms|gsf)|com\.android\.vending|org\.microg ||
-      $accounts == *type=com.google* ]]; then
-    echo "Cannot establish Google-free environment" >&2
-    exit 1
-fi
+screen
 for apk in app/build/outputs/apk/{debug/app-debug,androidTest/debug/app-debug-androidTest}.apk; do
     sha256sum "$apk"
-    device install --user 0 -r -t "$apk"
+    ready
+    # Replacing an existing APK could update code shared by another user.
+    device install --user "$user" -R -t "$apk"
 done
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 phase() {
-    device shell am instrument -w -r -e class org.freefsm.android.g4.TransferProof -e g4Phase "$1" "$runner"
+    ready
+    device shell am instrument --user "$user" -w -r -e class org.freefsm.android.g4.TransferProof -e g4Phase "$1" "$runner"
 }
 interrupt() {
     : >"$log"
@@ -40,33 +63,50 @@ interrupt() {
     done
     cat "$log"
     grep -q "g4=READY $1" "$log"
-    device shell pidof "$package"
+    ready
+    kill -0 "$pid"
     if [[ $1 == resume ]]; then
-        device reboot
+        echo "Waiting for reboot and unlock of foreground user $user"
+        if $manual; then
+            echo "Restart the device manually now (within two minutes)."
+        else
+            device reboot
+        fi
     else
-        device shell am force-stop "$package"
+        device shell am force-stop --user "$user" "$package"
     fi
     wait "$pid" || true
+    if grep -q 'Host failed to interrupt' "$log"; then
+        echo "Missed $1 checkpoint" >&2
+        exit 1
+    fi
 }
 verify() {
     phase "$1" | tee "$log"
     grep -q "g4=PASS $1" "$log"
     grep -q 'OK (1 test)' "$log"
 }
+boot_count() { device shell settings --user "$user" get global boot_count; }
+wait_for_reboot() {
+    local after
+    for attempt in {1..240}; do
+        if [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 ]] &&
+           ready 2>/dev/null && after=$(boot_count 2>/dev/null) &&
+           [[ $after =~ ^[0-9]+$ && $after -gt $boot ]]; then
+            echo "Boot count $boot -> $after"
+            return
+        fi
+        sleep 1
+    done
+    echo "Timed out waiting for reboot and unlocked foreground user $user" >&2
+    exit 1
+}
 interrupt capture
-boot=$(device shell settings get global boot_count)
+boot=$(boot_count)
+[[ $boot =~ ^[0-9]+$ ]]
 interrupt resume
-echo "Waiting for reboot and user unlock"
-for attempt in {1..240}; do
-    if [[ $(device shell getprop sys.boot_completed 2>/dev/null) == 1 &&
-          $(device shell cmd user is-user-unlocked 0 2>/dev/null) == true ]]; then
-        break
-    fi
-    sleep 1
-done
-after=$(device shell settings get global boot_count)
-echo "Boot count $boot -> $after"
-[[ $after -gt $boot ]]
+wait_for_reboot
+screen
 verify complete
 interrupt publish
 verify recover
