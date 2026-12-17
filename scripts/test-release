@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Local only: sign the assembled release with a one-day disposable certificate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+apk=$tmp/test.apk
+tools=$ANDROID_HOME/build-tools/37.0.0
+
+"$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -validity 1 -alias disposable \
+    -dname 'CN=Disposable local test only' -keystore "$tmp/test.p12" -storepass testonly
+"$tools/zipalign" -c -P 16 4 "$unsigned"
+"$tools/apksigner" sign --ks "$tmp/test.p12" --ks-pass pass:testonly \
+    --v4-signing-enabled false --out "$apk" "$unsigned"
+pin=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/test.p12" \
+    -storepass testonly -alias disposable | sha256sum | cut -d' ' -f1)
+scripts/check-release "$apk" "$pin"
+
+reject() {
+    if scripts/check-release "$1" "$2" >"$tmp/log" 2>&1; then
+        echo "Unexpected acceptance: $3" >&2
+        exit 1
+    fi
+    echo "Rejected: $3"
+}
+reject "$apk" "$(printf '%064d' 0)" "wrong certificate"
+reject "$unsigned" "$pin" "unsigned release"
+printf 'corrupt' | dd of="$apk" bs=1 seek=100 conv=notrunc status=none
+reject "$apk" "$pin" "modified signed bytes"
