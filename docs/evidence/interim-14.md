@@ -1,4 +1,4 @@
-# Interim integration checks — #26, #28–31
+# Interim integration checks — #15–22, #26, #28–31
 
 FreeFSM 0.1.0 (1), Room v4, controlled Stage 2 receivers and fictional
 changes. Server version: N/A. These checks cover the encrypted local store,
@@ -78,3 +78,79 @@ upper bounds from reconnect to effect, without forcing work:
 | --- | --- | --- |
 | 31 | 4,334 ms | 1,350 ms |
 | 37 | 8,022 ms | 2,303 ms |
+
+An independent baseline trace showed `RUNNING_UNLOCKING` after
+`sys.boot_completed` on API 37. The updated emulator script rechecks the
+same foreground user with a 60-second readiness deadline before reconnecting.
+Host controls accepted unlocking followed by unlocked, rejected the wrong
+user immediately and rejected persistent unlocking at timeout. API 37
+`check-scheduling` passed again (7,710 ms after reboot, 3,350 ms on
+foreground return); this boot was already unlocked at the first probe.
+App/test SHA-256:
+`d01838ce3a39d04e9b1f48ce572b157ca497fae8c430133bfb35eec36fd3a160` /
+`ed3a2b58ba3cf9e56bec265bb6d2b35b12526e6ad888fa3ebe90671ed031d131`.
+
+## Early acceptance and diagnostics
+
+See [early acceptance checks](../../README.md#early-acceptance-checks) for
+the checked-in emulator commands. Use default debug APKs, not a scheduling
+or records build. The runner requires successful instrumentation summaries
+with the expected counts. The earlier `18-run` relied on the adb exit code,
+which was zero even on an assertion failure. Host checks rejected empty
+output, zero or partial counts, an ignored test and captured failure output.
+
+On both AOSP images above, the pre-optimization app (`f34b825` production
+sources, debug SHA-256 `a858d15381f346c69cf7bb0b9b43b0a5d581caa4d3de9bf806112439d066f34e`)
+passed launcher, navigation (2), forms (6), presentation (4), diagnostics
+(7 plus 1 seed), the real offline picker/chooser and `history` (4,999,988
+canonical bytes retained, then cleared). The real picker file and chooser
+matched the exact preview; Back returned without selecting a recipient.
+Live split screen exercised rotation, resize, Back, both apps resumed and
+checked Dark, Light and System appearance against visible background colors.
+API 31's launcher returned no accessibility tree in Recents, so its menu
+uses the documented emulator layout and the assertions inspect the actual
+split result. These runs used intermediate instrumentation; no production
+account or server was involved.
+
+### Regional visibility (#18)
+
+API 37 reproduced four failures in eight regional runs across keyboard
+and clock changes. The Compose tree contained both the exact corrected input
+and `9.007.199.254.740.993,10 USD`. Waiting five seconds still failed.
+In a six-run bounds probe, every failure (4) reported a 107 px window
+offset and a 211 px wrap-content host with global bounds ending at y=211;
+the total's window bounds were y=275–318. Both passing runs had zero offset
+and y=168–211. The fixture now uses a full-window column with safe drawing
+padding and retains the original immediate visibility and error assertions.
+
+With `65fd4cf`, `regional` passed twice per API on fresh emulators: all
+eight two-test invocations per API (keyboard enabled/disabled, Tokyo 12h
+and Honolulu 24h). App SHA-256 `97d88b4120f1df40cf901db0c5a5bb03ba02e6cf4a5959fc1643b6462279d5d0`;
+test SHA-256 `6b5b88bbeaaf88f152adf65ca6de97eb337df9f2bbecb7205d9a7aa25d8d571e`.
+
+### Capacity and isolation (#21–22)
+
+`8c54341` production sources, default debug SHA-256
+`97d88b4120f1df40cf901db0c5a5bb03ba02e6cf4a5959fc1643b6462279d5d0`.
+`diagnostics` passed 9 tests plus 1 seed and the real picker and chooser on
+each image. The diagnostic test APK (`ca91351406b68669e0e81a5c7e2c4b1098b6464465200b66a281d29ec7a23337`)
+also contained a temporary, unused regional failure probe, since removed.
+
+The earlier API 31 investigation measured **19,232 ms** from opening to
+composition at capacity, split between history processing and formatting.
+The new capacity test also timed out at 10 seconds on the old implementation.
+The committed test measures from the Diagnostics action until a preview
+row is observable, so the intervals are similar but not identical. With
+178,571 repeated canonical events plus an older row and malformed input,
+the preview appeared in **1,413 ms on API 31 and 2,245 ms on API 37**.
+Every exported occurrence matched the preview and the sanitized file
+matched the byte cap. These timings are for this repeated-event fixture,
+not a bound for arbitrary distinct histories.
+
+Mixed-event export retained order, multiplicity and the original region
+after mutating the source list and default format locale. Small shares,
+read-only large streams, cancellation, unavailable handlers and revocation
+of new stream opens after clearing all passed. Clearing and reopening left
+an encrypted pending edit, its bytes, cursor, predecessor and completed
+receipt intact. Targeted history JVM tests and lint passed. No new physical
+diagnostics or split-screen checks were performed.
