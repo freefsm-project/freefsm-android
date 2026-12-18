@@ -10,7 +10,10 @@ import javax.crypto.Cipher
 import javax.crypto.AEADBadTagException
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SQLiteDatabase
+import org.freefsm.android.WriteResult
+import org.freefsm.android.storage.SubmissionState.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.xmlpull.v1.XmlPullParser
@@ -105,6 +108,69 @@ class PairingStoreTest {
         PairingStore.open(context, id).use {
             assertArrayEquals(intent, it.read().pending.single().bytes)
             assertArrayEquals(credential, it.credential())
+        }
+    }
+
+    @Test fun versionThreeKeepsReceiptsAndReconcilesInterruptedWorkBeforeReplay() = runBlocking {
+        val id = UUID.randomUUID()
+        val edits = mutableListOf<Edit>()
+        val rows = listOf("chain", "uncertain", "interrupted", "retry").map { Confirmed(it, "Blue", "guard") }
+        PairingStore.create(context, id, credential).use { store ->
+            store.replaceConfirmed(rows, "cursor")
+            fun add(target: String, content: String) {
+                val uuid = UUID.randomUUID()
+                val text = store.text(target)
+                assertEquals(WriteResult.Committed, store.save(uuid, text.copy(content = content)))
+                edits.add(Edit(uuid, target, "guard", text.previous, content))
+            }
+            add("chain", "confirmed")
+            add("chain", "rejected")
+            add("chain", "blocked")
+            add("uncertain", "lost reply")
+            add("interrupted", "died")
+            add("retry", "safe")
+        }
+        // v3 had no RetryWindow. Populate its actual state names and receipt before opening.
+        inject(id, "DROP TABLE RetryWindow")
+        inject(id, "UPDATE room_master_table SET identity_hash = '6fcdb142644af6ba2347882f38ec30f2'")
+        inject(id, "PRAGMA user_version = 3")
+        listOf("CONFIRMED", "REJECTED", "BLOCKED_UNSENT", "UNCERTAIN", "IN_FLIGHT", "RETRY_WAIT")
+            .forEachIndexed { index, state ->
+                inject(id, "UPDATE Pending SET state = '$state' WHERE id IN " +
+                    "(SELECT id FROM Edit ORDER BY rowid LIMIT 1 OFFSET $index)")
+            }
+        inject(id, "INSERT INTO CompletedReceipt SELECT id, 1000 FROM Edit ORDER BY rowid LIMIT 1")
+        val checks = java.util.concurrent.ConcurrentLinkedQueue<UUID>()
+        val sends = java.util.concurrent.ConcurrentLinkedQueue<Edit>()
+        val receiver = object : SubmissionReceiver {
+            override suspend fun check(id: UUID): Outcome {
+                checks.add(id)
+                return Outcome.Confirmed
+            }
+            override suspend fun submit(edit: Edit): Outcome {
+                sends.add(edit)
+                return Outcome.Confirmed
+            }
+        }
+        PairingStore.open(context, id).use { store ->
+            val state = store.read()
+            assertEquals(rows, state.confirmed)
+            assertEquals("cursor", state.cursor)
+            assertEquals(edits, state.edits)
+            assertEquals(mapOf(edits[1].id to REJECTED, edits[2].id to BLOCKED_UNSENT,
+                edits[3].id to UNCERTAIN, edits[4].id to UNCERTAIN, edits[5].id to RETRY_WAIT),
+                state.pending.associate { it.id to it.state })
+            store.pruneReceipts(8_640_000_000L)
+            assertEquals(CompletedReceipt(edits.first().id, 1000), store.read().receipts.single())
+            store.submissions.runOnce(receiver)
+        }
+        PairingStore.open(context, id).use { store ->
+            store.submissions.runOnce(receiver)
+            assertEquals(setOf(edits[3].id, edits[4].id), checks.toSet())
+            assertEquals(2, checks.size)
+            assertEquals(listOf(edits.last()), sends.toList())
+            assertEquals(4, store.read().receipts.size)
+            assertEquals(setOf(REJECTED, BLOCKED_UNSENT), store.read().pending.map { it.state }.toSet())
         }
     }
 

@@ -7,4 +7,13 @@
     <string name="sync_waiting">Waiting to retry</string>
     <string name="sync_finished">No pending changes</string>
     <string name="sync_failed">Could not sync. Try again.</string>
+    <string name="cancel_review">Review cancellation</string>
+    <string name="cancel_question">Cancel this unsent change?</string>
+    <string name="cancel_impact">These later changes will stay on the device but cannot sync until reviewed:</string>
+    <string name="cancel_change">Cancel change</string>
+    <string name="cancel_keep">Keep change</string>
+    <string name="cancel_done">Unsent change cancelled</string>
+    <string name="cancel_stale">Changes have moved on. Review again before cancelling.</string>
+    <string name="cancel_unavailable">This change can no longer be cancelled.</string>
+    <string name="cancel_failed">Could not check cancellation. Review again.</string>
 </resources>

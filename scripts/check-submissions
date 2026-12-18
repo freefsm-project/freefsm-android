@@ -15,6 +15,8 @@ run SubmissionTest
 grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$result"
 run BatchTest
 grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$result"
+run CancellationTest
+grep -Fq 'OK (1 test)' <<<"$result"
 for boundary in before after; do
     pairing=$(cat /proc/sys/kernel/random/uuid)
     operation=$(cat /proc/sys/kernel/random/uuid)
