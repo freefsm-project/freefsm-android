@@ -13,6 +13,24 @@ The official channel is [FreeFSM Android Releases](https://github.com/freefsm-pr
 Use **Pre-release** for installation and upgrade trials. Stable publication
 requires [final certification](https://github.com/freefsm-project/freefsm-android/issues/84).
 
+## Stable update discovery
+
+For stable releases, increase the three-part numeric `versionName` as well
+as `versionCode`. Tag the reviewed commit with that exact name or its
+`v`-prefixed form (for example `v1.2.0`). Use unpadded decimal components
+of at most nine digits. Supply readable release notes in the GitHub body.
+Keep preview builds marked **Pre-release**. The app queries the official
+repository's `releases/latest` endpoint and compares numeric components
+locally. Drafts, prereleases and unrecognized tags cannot offer an update.
+
+Under **Account**, **Check for updates** makes a one-time request. Automatic
+checks default off; enabling them checks immediately and on new app launches.
+The setting belongs to this installation, independent of server pairing.
+Disabling cancels an active check and stops automatic requests. An available
+version appears in Jobs and Account. **Not now** dismisses the result;
+only **Open release on GitHub** requests an external page. Download and
+Android installation remain separate user actions. See [evidence](evidence/81.md).
+
 ## Before the first public build
 
 The FreeFSM project owns one dedicated, long-lived production signing key.

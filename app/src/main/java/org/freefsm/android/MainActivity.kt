@@ -18,9 +18,13 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.freefsm.android.diagnostics.AccessGate
 import org.freefsm.android.diagnostics.DiagnosticsButton
+import org.freefsm.android.updates.UpdateSettings
+import org.freefsm.android.updates.UpdateViewModel
+import org.freefsm.android.updates.Available
 
 class MainActivity : ComponentActivity() {
     private val settings by viewModels<AppearanceViewModel>()
+    private val updates by viewModels<UpdateViewModel>()
 
     override fun onStart() {
         super.onStart()
@@ -37,6 +41,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val appearance by settings.appearance.collectAsStateWithLifecycle()
+            val update by updates.state.collectAsStateWithLifecycle()
             val dark = appearance.isDark(isSystemInDarkTheme())
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -60,10 +65,15 @@ class MainActivity : ComponentActivity() {
                         if (destination == Destination.Account) {
                             AppearanceSettings(appearance, settings::select)
                             DiagnosticsButton()
+                            UpdateSettings(update, updates::automatic, updates::check, updates::dismiss)
                         } else if (destination == Destination.Sync) {
                             SyncNow()
                         } else {
                             Text(stringResource(R.string.not_connected))
+                            val release = update.result
+                            if (destination == Destination.Jobs && release is Available) {
+                                Text(stringResource(R.string.update_notice, release.version))
+                            }
                         }
                     }
                 }

@@ -1,0 +1,15 @@
+<resources>
+    <string name="update_heading">App updates · Installed: %1$s</string>
+    <string name="update_privacy">Checking for stable releases contacts GitHub, separate from your FreeFSM server. GitHub sees your IP address. No Job or account data is sent. Automatic checks run when enabled and on fresh app launches. You decide whether to download and install.</string>
+    <string name="update_automatic">Automatic update checks</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_failure">Could not check for updates. Try again later or keep working.</string>
+    <string name="update_current">No newer stable release available.</string>
+    <string name="update_notice">FreeFSM %1$s available. See Account for release notes.</string>
+    <string name="update_available">FreeFSM %1$s available</string>
+    <string name="update_decline">Not now</string>
+    <string name="update_no_notes">No release notes provided.</string>
+    <string name="update_open">Open release on GitHub</string>
+    <string name="update_no_browser">Could not open a browser. Copy this address:\n%1$s</string>
+</resources>
