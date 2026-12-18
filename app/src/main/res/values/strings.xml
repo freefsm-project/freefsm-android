@@ -5,6 +5,9 @@
     <string name="sync_running">Syncing…</string>
     <string name="sync_offline">Waiting for a connection</string>
     <string name="sync_waiting">Waiting to retry</string>
+    <string name="sync_review">Changes need review</string>
+    <string name="sync_review_retry">Some changes need review. Others are waiting to retry.</string>
+    <string name="sync_pending">Some changes are still pending</string>
     <string name="sync_finished">No pending changes</string>
     <string name="sync_failed">Could not sync. Try again.</string>
     <string name="cancel_review">Review cancellation</string>

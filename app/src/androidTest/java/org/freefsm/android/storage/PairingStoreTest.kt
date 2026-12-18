@@ -114,7 +114,7 @@ class PairingStoreTest {
     @Test fun versionThreeKeepsReceiptsAndReconcilesInterruptedWorkBeforeReplay() = runBlocking {
         val id = UUID.randomUUID()
         val edits = mutableListOf<Edit>()
-        val rows = listOf("chain", "uncertain", "interrupted", "retry").map { Confirmed(it, "Blue", "guard") }
+        val rows = listOf("chain", "interrupted", "retry", "uncertain").map { Confirmed(it, "Blue", "guard") }
         PairingStore.create(context, id, credential).use { store ->
             store.replaceConfirmed(rows, "cursor")
             fun add(target: String, content: String) {

@@ -17,6 +17,89 @@ import org.junit.Test
 class SyncTriggerTest {
     @get:Rule val ui = createEmptyComposeRule()
 
+    @Test fun syncNowSeparatesReviewFromScheduledRetries() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FreeFsmApplication
+        val pairing = UUID.randomUUID()
+        val receiver = object : SubmissionReceiver {
+            override suspend fun submit(edit: Edit) = when (edit.target) {
+                "a" -> Outcome.Rejected
+                "b" -> Outcome.Conflict
+                else -> Outcome.Transient(7_200_000)
+            }
+            override suspend fun check(id: UUID) = error("No uncertain outcome")
+        }
+        PairingStore.create(app, pairing, byteArrayOf(1)).use { store ->
+            store.replaceConfirmed(listOf("a", "b", "c").map { Confirmed(it, "Blue", "guard") }, "cursor")
+            fun save(target: String) {
+                assertEquals(WriteResult.Committed,
+                    store.save(UUID.randomUUID(), store.text(target).copy(content = "Green")))
+            }
+            save("a")
+            save("a")
+            save("b")
+            runBlocking { store.submissions.runOnce(receiver) }
+            // Only the fourth edit can retry. The other three require intervention.
+            assertEquals(setOf(SubmissionState.REJECTED, SubmissionState.CONFLICT, SubmissionState.BLOCKED_UNSENT),
+                store.submissions.outstandingStates().toSet())
+            app.sync.account = { SyncAccount(pairing, receiver) }
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    ui.onNode(hasText("Sync") and hasClickAction()).performClick()
+                    fun refresh(expected: String) {
+                        ui.onNodeWithText("Sync now").performClick()
+                        ui.waitUntil(10_000) { ui.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty() }
+                        ui.onNodeWithText("Waiting to retry").assertDoesNotExist()
+                    }
+                    refresh("Changes need review")
+                    assertNull(store.submissions.nextRetry())
+                    save("c")
+                    refresh("Some changes need review. Others are waiting to retry.")
+                    assertNotNull(store.submissions.nextRetry())
+                }
+            } finally {
+                app.sync.account = { null }
+            }
+        }
+    }
+
+    @Test fun safeLookupSchedulesOriginalEditWithoutAnotherTrigger() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FreeFsmApplication
+        val pairing = UUID.randomUUID()
+        val id = UUID.randomUUID()
+        val original = Edit(id, "tile", "guard", null, "Green")
+        val attempts = ConcurrentLinkedQueue<Edit>()
+        var lookupAt = 0L
+        val receiver = object : SubmissionReceiver {
+            override suspend fun submit(edit: Edit): Outcome {
+                attempts.add(edit)
+                return if (attempts.size == 1) Outcome.Unknown else Outcome.Confirmed
+            }
+            override suspend fun check(id: UUID): Outcome {
+                assertEquals(original.id, id)
+                lookupAt = System.currentTimeMillis()
+                return Outcome.SafeToRetry
+            }
+        }
+        PairingStore.create(app, pairing, byteArrayOf(1)).use { store ->
+            store.replaceConfirmed(listOf(Confirmed("tile", "Blue", "guard")), "cursor")
+            assertEquals(WriteResult.Committed, store.save(id, store.text("tile").copy(content = "Green")))
+            runBlocking { store.submissions.runOnce(receiver) }
+            app.sync.account = { SyncAccount(pairing, receiver) }
+            try {
+                runBlocking { app.sync.reconcile() }
+                assertEquals(listOf(original), attempts.toList())
+                assertTrue(lookupAt > 0)
+                val due = checkNotNull(store.submissions.nextRetry())
+                assertTrue(due >= lookupAt + 15_000)
+                ui.waitUntil(90_000) { store.read().receipts.singleOrNull()?.id == id }
+                assertEquals(listOf(original, original), attempts.toList())
+                assertNull(store.submissions.nextRetry())
+            } finally {
+                app.sync.account = { null }
+            }
+        }
+    }
+
     @Test fun transientSaveRetriesWithoutAnotherUserAction() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FreeFsmApplication
         val pairing = UUID.randomUUID()

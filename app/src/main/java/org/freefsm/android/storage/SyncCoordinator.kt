@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import org.freefsm.android.FreeFsmApplication
 
 internal data class SyncAccount(val pairing: UUID, val receiver: SubmissionReceiver)
-internal enum class SyncResult { Unpaired, Offline, Waiting, Finished, Failed }
+internal enum class SyncResult { Unpaired, Offline, Waiting, Review, ReviewAndRetry, Pending, Finished, Failed }
 
 /** One per app process. Resolve current authority inside the lock, never from worker input. */
 internal class SyncCoordinator(private val app: Context) {
@@ -82,8 +82,17 @@ internal class SyncCoordinator(private val app: Context) {
                 }
                 PairingStore.open(app, active.pairing).use { store ->
                     store.submissions.runOnce(active.receiver, manual)
-                    store.submissions.nextRetry()?.let { wakeAt(it) }
-                    if (store.submissions.hasOutstanding()) SyncResult.Waiting else SyncResult.Finished
+                    val retry = store.submissions.nextRetry()
+                    retry?.let { wakeAt(it) }
+                    val states = store.submissions.outstandingStates()
+                    val review = states.any { it.stopsDescendants }
+                    when {
+                        states.isEmpty() -> SyncResult.Finished
+                        review && retry != null -> SyncResult.ReviewAndRetry
+                        review -> SyncResult.Review
+                        retry != null -> SyncResult.Waiting
+                        else -> SyncResult.Pending
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

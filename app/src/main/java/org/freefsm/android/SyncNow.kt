@@ -27,6 +27,9 @@ internal class SyncViewModel(app: Application) : AndroidViewModel(app) {
                 SyncResult.Unpaired -> R.string.not_connected
                 SyncResult.Offline -> R.string.sync_offline
                 SyncResult.Waiting -> R.string.sync_waiting
+                SyncResult.Review -> R.string.sync_review
+                SyncResult.ReviewAndRetry -> R.string.sync_review_retry
+                SyncResult.Pending -> R.string.sync_pending
                 SyncResult.Finished -> R.string.sync_finished
                 SyncResult.Failed -> R.string.sync_failed
             }
