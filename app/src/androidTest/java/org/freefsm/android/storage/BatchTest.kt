@@ -58,7 +58,31 @@ class BatchTest {
             assertEquals(listOf(a, b), batches.flatten().map { it.id })
             store.submissions.runOnce(receiver, clock = { 7_200_000L })
             assertEquals(listOf(a, child), batches.last().map { it.id })
+            assertEquals(mapOf(a to 7_200_000L, child to 7_200_000L, b to 7_199_999L),
+                store.read().receipts.associate { it.id to it.completedAtMillis })
             assertFalse(store.submissions.hasOutstanding())
+        }
+    }
+
+    @Test fun safeLookupDefersTheOriginalBatchEditUntilDue() = runBlocking {
+        PairingStore.create(context, pairing, byteArrayOf(1)).use { store ->
+            store.replaceConfirmed(listOf(Confirmed("a", "Blue", "guard")), "cursor")
+            val id = store.edit("a", "first")
+            missing.add(id)
+            store.submissions.runOnce(receiver)
+            outcomes[id] = Outcome.SafeToRetry
+            store.submissions.runOnce(receiver, clock = { 1000L })
+            assertEquals(listOf(id), checks)
+            val due = checkNotNull(store.submissions.nextRetry())
+            assertTrue(due in 16_000L..31_000L)
+            missing.clear()
+            outcomes.clear()
+            store.submissions.runOnce(receiver, manual = true, clock = { due - 1 })
+            assertEquals(1, batches.size)
+            store.submissions.runOnce(receiver, clock = { due })
+            assertEquals(List(2) { Edit(id, "a", "guard", null, "first") }, batches.flatten())
+            assertEquals(CompletedReceipt(id, due), store.read().receipts.single())
+            assertNull(store.submissions.nextRetry())
         }
     }
 
@@ -99,6 +123,15 @@ class BatchTest {
             assertEquals(listOf(b), batches.flatten().map { it.id })
             assertEquals(b, store.read().receipts.single().id)
             assertEquals(child, store.read().pending.single().id)
+            assertTrue(store.submissions.hasOutstanding())
+            val refreshed = listOf("a", "b").map { Confirmed(it, "Yellow", "new") }
+            store.replaceConfirmed(refreshed, "refresh")
+            assertEquals(listOf(a, child), store.read().edits.map { it.id })
+            assertTrue(store.submissions.cancel(store.submissions.cancellation(child)!!))
+            assertFalse(store.submissions.hasOutstanding())
+            store.replaceConfirmed(refreshed, "again")
+            assertTrue(store.read().edits.isEmpty())
+            assertTrue(store.read().pending.isEmpty())
         }
     }
 
@@ -160,6 +193,8 @@ class BatchTest {
                 assertEquals(ok, state.receipts.single().id)
                 assertEquals(mapOf(a to REJECTED, child to BLOCKED, last to BLOCKED, b to CONFLICT,
                     tooLarge to TOO_LARGE, waiting to BLOCKED_UNSENT), state.pending.associate { it.id to it.state })
+                for (target in listOf("a", "b", "c")) assertTrue(reopened.text(target).needsReview)
+                assertFalse(reopened.text("d").needsReview)
             }
         }
     }

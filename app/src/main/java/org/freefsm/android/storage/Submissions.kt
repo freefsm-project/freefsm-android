@@ -231,7 +231,8 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
         }
         check(records.transition(id, IN_FLIGHT, state) == 1)
         val transient = outcome as? Outcome.Transient
-        if (state != BLOCKED && (transient != null || (!lookup && outcome == Outcome.SafeToRetry))) {
+        // A safe lookup authorizes a later send. It still needs a deadline and retry budget.
+        if (state != BLOCKED && (transient != null || outcome == Outcome.SafeToRetry)) {
             val failures = ((records.retry(id)?.failures ?: 0) + 1).coerceAtMost(AUTOMATIC_LIMIT)
             val delay = policy.delayMillis(failures, transient?.serverDelayMillis ?: 0)
             val now = clock()

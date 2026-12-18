@@ -8,6 +8,41 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RetryQueueTest {
+    @Test fun safeLookupAfterServerDelayKeepsTheRetryBudget() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = UUID.randomUUID()
+        var lookups = 0
+        var sends = 0
+        val receiver = object : SubmissionReceiver {
+            override suspend fun submit(edit: Edit): Outcome {
+                sends++
+                return Outcome.Unknown
+            }
+            override suspend fun check(id: UUID): Outcome =
+                if (++lookups == 10) Outcome.SafeToRetry else Outcome.Transient(7_200_000)
+        }
+        PairingStore.create(context, UUID.randomUUID(), byteArrayOf(1)).use { store ->
+            store.replaceConfirmed(listOf(Confirmed("tile", "Blue", "guard")), "cursor")
+            store.save(id, store.text("tile").copy(content = "Green"))
+            store.submissions.runOnce(receiver)
+            var now = 0L
+            repeat(9) {
+                store.submissions.runOnce(receiver, clock = { now })
+                now += 7_200_000
+                assertEquals(now, store.submissions.nextRetry())
+            }
+            store.submissions.runOnce(receiver, manual = true, clock = { now - 1 })
+            assertEquals(9, lookups)
+            store.submissions.runOnce(receiver, clock = { now })
+            assertEquals(10, lookups)
+            assertNull(store.submissions.nextRetry())
+            store.submissions.runOnce(receiver, manual = true, clock = { now + 1 })
+            store.submissions.runOnce(receiver, clock = { now + 3_600_000 })
+            assertEquals(1, sends)
+            assertEquals(SubmissionState.RETRY_WAIT, store.read().pending.single().state)
+        }
+    }
+
     @Test fun delayedReceiptLookupNeverAuthorizesResubmission() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val id = UUID.randomUUID()

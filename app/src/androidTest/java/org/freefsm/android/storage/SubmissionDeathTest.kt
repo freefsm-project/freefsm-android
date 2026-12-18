@@ -77,7 +77,10 @@ class SubmissionDeathTest {
                 ui.onNodeWithText("Save").assertIsNotEnabled()
                 assertEquals(WriteResult.Stale, store.save(UUID.randomUUID(), store.text("tile")))
             }
-            store.submissions.runOnce(receiver)
+            // Advance to the persisted deadline after a safe lookup, across process death.
+            val now = if (phase == "retry" && !committed) checkNotNull(store.submissions.nextRetry())
+                else System.currentTimeMillis()
+            store.submissions.runOnce(receiver, clock = { now })
             val state = store.read()
             when {
                 phase == "unknown" -> assertEquals(SubmissionState.UNCERTAIN, state.pending.single().state)
