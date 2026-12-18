@@ -1,10 +1,13 @@
 # APK distribution
 
-**Blocked pending custody and device evidence.** The operator reported
-[signing wizard completion](evidence/80.md). Do not repeat setup or regenerate
-the key. The independently reviewed public certificate SHA-256, confirmation
-of the UTC drill date and result, and explicit custodian approval are still
-pending. Publication is not authorized.
+**Official signer — custodian-approved public certificate SHA-256:**
+
+`36082850ac8a55964d9321033a287f2dc1dfe072fcd8e29096d4e5d4ba716f40`
+
+The [restore and signing drill](evidence/80.md) passed on 2026-12-18 UTC.
+Do not repeat setup or regenerate the key. **Distribution remains blocked**
+pending custody and device evidence. Signer approval does not authorize
+further signing or publication.
 
 The official channel is [FreeFSM Android Releases](https://github.com/freefsm-project/freefsm-android/releases).
 Use **Pre-release** for installation and upgrade trials. Stable publication
