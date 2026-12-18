@@ -169,9 +169,61 @@ required. All receivers and edits were fictional.
 | `RetryQueueTest` | 3/3, 14.080 s. Controlled clocks verified delayed lookup, throttle and retry budget across exhaustion. |
 | `DiagnosticExportTest.mixedReportKeepsItsOriginalEventsAndRegionThroughExport` | 1/1, 2.960 s. In-memory export preserved event order, multiplicity and original formatting region. |
 
-Launch coverage does not exercise foreground reconnection or reboot.
-Those scenarios require connectivity changes or restart. Split-screen
-automation uses Settings and rotation overrides. These were skipped, as
-were diagnostics scenarios that clear history or access shared storage,
-and real picker/chooser checks. The migration fixture is not an offline
-upgrade from a signed prerelease.
+The migration fixture is not an offline upgrade from a signed prerelease.
+
+### Physical follow-up — same Pixel, 2026-12-18
+
+Manual D journeys, not a run of the screened emulator or secondary-user
+scripts. Wi-Fi was initially on, mobile data and airplane mode off.
+Disabled Wi-Fi and verified no active default network for offline checks.
+
+**Scheduling.** Installed the archived `interim14-sched-recheck` pair
+(`d01838ce…` / `ed3a2b58…`, full hashes above) as fresh `.debug.scheduling`
+packages for the unlocked foreground user. USB powered, active standby
+bucket, no device-idle exemption. Used `ReconciliationTest` with the
+fictional receiver; no forced jobs or live server.
+
+- Foreground: `seed` passed offline. Launched the app, checked an empty
+  effects ledger and resumed activity, then enabled Wi-Fi. Observed
+  `c05b9cdc-882a-4e81-b22d-f0c19f95054b` within 8.5 s from the enable
+  command including polling. After four more seconds `confirmed` passed:
+  exactly that effect and receipt, no pending edit and one enqueued
+  30-minute CONNECTED periodic request.
+- Reboot preparation: offline `seed` and `queued` passed for
+  `22a06578-a745-4a61-a530-eeee157cb903`. Verified the pending ID,
+  periodic constraint and empty ledger. Reopened offline, went Home,
+  rechecked no default network and no effect, then rebooted.
+  **Post-boot result pending:** adb returned and boot completed with the
+  user `RUNNING_LOCKED`, Wi-Fi off and no active default network.
+  After normal unlock, verify a higher boot count, no network
+  and no effects before restoring Wi-Fi without launching FreeFSM.
+  Check the original ID once and run `confirmed` as above.
+
+**Diagnostics.** Verified the installed isolated `83820f3` pair against
+the [#81 hashes](81.md#physical-d--2026-12-18). Offline, the remaining
+eight tests passed: `DiagnosticExportTest` excluding the previously
+covered mixed report (6/6, 27.415 s), `BlockedDiagnosticsTest` (1/1,
+5.672 s), `AccountDiagnosticsTest` (1/1, 4.553 s). Capacity preview
+appeared in 3,667 ms. Passed the same stream, cancellation, error,
+MediaStore snapshot and encrypted-work isolation expectations above.
+
+- Used the Account test's fictional failures for the real system dialogs.
+  The initial host UI dump failed to parse; a fresh read showed the build,
+  Sync and file transfer rows. Saved through DocumentsUI to the previously
+  absent `Download/FreeFSM-diagnostics.txt`. The app reported success and
+  file bytes matched the three-row preview. Removed that test file.
+  Android's resumed ChooserActivity displayed identical text. Back without
+  selecting a recipient returned to the unchanged preview, still offline.
+- Applied the `check-early.py history` input to the isolated app. Exactly
+  4,999,988 canonical bytes remained. Clear diagnostics removed the private
+  history file and showed “No recent failures on this device.”
+
+**Window changes.** On the same isolated build, Time → Sync retained
+Sync across portrait to landscape rotation. Back selected Time; rotating
+back retained Time. Recents → Split screen with Settings resized Account
+from full height to the upper pane. Both activities were resumed at each
+appearance selection. Dark, Light and System each showed the corresponding
+checked option and matched the full-screen dominant background for that
+option (Display P3 screenshot RGB `19/29/28`, `247/250/249`, `19/29/28`;
+system night mode on). Exited split, restored System and verified the
+original portrait lock. Resize was via split, not a display-size override.
