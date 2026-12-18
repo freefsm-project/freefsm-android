@@ -11,7 +11,8 @@ if (( $# == 6 )); then
         echo "Expected approved version, signed SHA-256 and strictly increasing code" >&2
         exit 2
     fi
-    if [[ $(sha256sum < "$1") != "$5  -" ]]; then
+    actual=$(sha256sum < "$1")
+    if [[ ${actual%% *} != "$5" ]]; then
         echo "Download differs from approved signed APK" >&2
         exit 1
     fi

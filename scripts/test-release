@@ -22,6 +22,10 @@ sign test "$unsigned" "$apk"
 pin=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/test.p12" \
     -storepass testonly -alias disposable | sha256sum | cut -d' ' -f1)
 scripts/check-release "$apk" "$pin"
+badging=$("$tools/aapt2" dump badging "$apk")
+version="versionCode='([0-9]+)' versionName='([^']+)'"
+[[ $badging =~ $version ]]
+scripts/check-release "$apk" "$pin" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$(digest "$apk")" 0
 
 reject() {
     if scripts/check-release "$1" "$2" "${@:4}" >"$tmp/log" 2>&1; then
@@ -56,5 +60,6 @@ reject "$next" "$pin" "wrong download" 2 trial.2 "$(digest "$apk")" 1
 reject "$next" "$pin" "unchanged code" 2 trial.2 "$hash" 2
 reject "$next" "$pin" "downgrade" 2 trial.2 "$hash" 3
 reject "$next" "$pin" "invalid baseline" 2 trial.2 "$hash" -1
+reject "$next" "$pin" "incomplete handoff" 2 trial.2 "$hash"
 printf 'corrupt' | dd of="$apk" bs=1 seek=100 conv=notrunc status=none
 reject "$apk" "$pin" "modified signed bytes"
