@@ -4,6 +4,10 @@ The manifest observations below apply to the recorded builds. The current
 app declares `INTERNET` and `ACCESS_NETWORK_STATE`; unpaired launch still
 works offline. See the [interim checks](evidence/interim-14.md).
 
+The “Development only” label below reflects the rule at the time of the
+run. Under the [current device checks](../README.md#device-checks), the
+Pixel 4 XL with microG qualifies for D. Its launch does not establish E.
+
 ## Android 12 minimum
 
 2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · unpaired, local
