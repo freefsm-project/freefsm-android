@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import org.freefsm.android.EditForm
 import org.freefsm.android.offlineForm
 import org.junit.Assert.*
@@ -20,6 +21,32 @@ import org.junit.Test
 class OfflineFormTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
     private val pending = "Saved on device · Pending sync"
+
+    @Test fun blockedFollowUpNeedsReviewInsteadOfPromisingSync() {
+        val pairing = UUID.randomUUID()
+        PairingStore.create(ui.activity, pairing, byteArrayOf(1)).use { store ->
+            store.replaceConfirmed(listOf(Confirmed("tile", "Blue", "original")), "cursor")
+            store.save(UUID.randomUUID(), store.text("tile").copy(content = "Green"))
+            store.save(UUID.randomUUID(), store.text("tile").copy(content = "Red"))
+            runBlocking {
+                store.submissions.runOnce(object : SubmissionReceiver {
+                    override suspend fun submit(edit: Edit) = Outcome.Rejected
+                    override suspend fun check(id: UUID) = error("Not uncertain")
+                })
+            }
+            val model = offlineForm(ui.activity.resources, store.text("tile"), store::save)
+            ui.setContent { EditForm(model, mapOf(Unit to "Color"), {}) }
+            ui.onNodeWithText("Red").assertIsDisplayed()
+            ui.onNodeWithText("Saved on device · Needs review").assertIsDisplayed()
+            ui.onNodeWithText(pending).assertDoesNotExist()
+            ui.onNodeWithText("Red").performTextReplacement("Yellow")
+            ui.onNodeWithText("Save").performClick()
+            ui.waitUntil(10_000) { !model.state.value.saving }
+            assertEquals("Yellow", store.text("tile").content)
+            ui.onNodeWithText("Saved on device · Needs review").assertIsDisplayed()
+            ui.onNodeWithText(pending).assertDoesNotExist()
+        }
+    }
 
     @Test fun processDeath() {
         val args = InstrumentationRegistry.getArguments()

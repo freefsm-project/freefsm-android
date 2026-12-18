@@ -48,9 +48,11 @@ internal class PairingStore private constructor(
     private fun projection(target: String): OfflineText? {
         val confirmed = records.confirmed(target) ?: return null
         val edit = records.latest(target)
+        val state = edit?.let { records.state(it.id) }
         return OfflineText(target, edit?.revision ?: confirmed.revision, edit?.id,
             edit?.content ?: confirmed.content, checking = records.checking(target),
-            confirmed = edit == null || records.state(edit.id) == SubmissionState.CONFIRMED)
+            confirmed = state == null || state == SubmissionState.CONFIRMED,
+            needsReview = state?.stopsDescendants == true)
     }
 
     fun save(
@@ -69,12 +71,14 @@ internal class PairingStore private constructor(
             }
             savePending(id, change.content.encodeToByteArray(throwOnInvalidSequence = true))
             records.insert(Edit(id, change.target, change.revision, change.previous, change.content))
-            if (change.previous != null && records.state(change.previous).stopsDescendants) {
+            if (current.needsReview) {
                 records.transition(id, SubmissionState.PENDING, SubmissionState.BLOCKED_UNSENT)
             }
             beforeCommit()
-            WriteResult.Committed
-        }.also { if (it == WriteResult.Committed) sync.saved(secrets.pairing) }
+            if (current.needsReview) WriteResult.CommittedBlocked else WriteResult.Committed
+        }.also {
+            if (it == WriteResult.Committed || it == WriteResult.CommittedBlocked) sync.saved(secrets.pairing)
+        }
     } catch (_: SQLiteFullException) {
         WriteResult.Full
     } catch (_: SQLiteException) {

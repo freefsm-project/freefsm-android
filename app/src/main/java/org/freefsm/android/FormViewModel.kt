@@ -10,9 +10,10 @@ sealed interface SaveResult<out K> {
     data class Invalid<K>(val errors: Map<K, String>, val message: String? = null) : SaveResult<K>
     /** Only after a durable local commit, never just a request to save. */
     data object Committed : SaveResult<Nothing>
+    data object CommittedBlocked : SaveResult<Nothing>
 }
 
-enum class FormReceipt { Pending, Checking, Confirmed }
+enum class FormReceipt { Pending, Checking, Confirmed, NeedsReview }
 
 data class FormState<K>(
     val values: Map<K, String>,
@@ -87,9 +88,11 @@ class FormViewModel<K>(
                     message = result.message,
                     failures = form.failures + 1,
                 )
-                SaveResult.Committed -> {
+                SaveResult.Committed, SaveResult.CommittedBlocked -> {
                     baseline = form.values
-                    FormState(baseline, receipt = FormReceipt.Pending)
+                    val receipt = if (result == SaveResult.CommittedBlocked) FormReceipt.NeedsReview
+                        else FormReceipt.Pending
+                    FormState(baseline, receipt = receipt)
                 }
             }
         }

@@ -13,6 +13,8 @@ run() {
 }
 run 'OfflineSaveTest,org.freefsm.android.storage.OfflineFormTest#storageFullKeepsInputAndAllowsOneDurableRetry'
 grep -Fq 'OK (3 tests)' <<<"$result"
+run 'OfflineFormTest#blockedFollowUpNeedsReviewInsteadOfPromisingSync'
+grep -Fq 'OK (1 test)' <<<"$result"
 for boundary in before after; do
     pairing=$(cat /proc/sys/kernel/random/uuid)
     run 'OfflineFormTest#processDeath' -e pairing "$pairing" -e boundary "$boundary"

@@ -82,6 +82,7 @@ fun <K> EditForm(
             form.receipt == FormReceipt.Checking -> R.string.form_checking
             form.draft -> R.string.form_draft
             form.dirty -> R.string.form_unsaved
+            form.receipt == FormReceipt.NeedsReview -> R.string.form_review
             form.receipt == FormReceipt.Pending -> R.string.form_pending
             form.receipt == FormReceipt.Confirmed -> R.string.form_confirmed
             else -> null

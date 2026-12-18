@@ -13,9 +13,10 @@ internal data class OfflineText(
     val content: String,
     val checking: Boolean = false,
     val confirmed: Boolean = previous == null,
+    val needsReview: Boolean = false,
 )
 
-internal enum class WriteResult { Committed, Full, Stale, Failed }
+internal enum class WriteResult { Committed, CommittedBlocked, Full, Stale, Failed }
 
 internal fun offlineForm(
     resources: Resources,
@@ -27,16 +28,17 @@ internal fun offlineForm(
         initial = mapOf(Unit to initial.content),
         receipt = when {
             initial.checking -> FormReceipt.Checking
+            initial.needsReview -> FormReceipt.NeedsReview
             initial.confirmed -> FormReceipt.Confirmed
             else -> FormReceipt.Pending
         },
     ) { values ->
         val id = UUID.randomUUID()
         val change = initial.copy(previous = previous, content = values.getValue(Unit))
-        when (withContext(Dispatchers.IO) { write(id, change) }) {
-            WriteResult.Committed -> {
+        when (val result = withContext(Dispatchers.IO) { write(id, change) }) {
+            WriteResult.Committed, WriteResult.CommittedBlocked -> {
                 previous = id
-                SaveResult.Committed
+                if (result == WriteResult.CommittedBlocked) SaveResult.CommittedBlocked else SaveResult.Committed
             }
             WriteResult.Full -> SaveResult.Invalid(emptyMap(), resources.getString(R.string.form_full))
             WriteResult.Stale -> SaveResult.Invalid(emptyMap(), resources.getString(R.string.form_stale))
