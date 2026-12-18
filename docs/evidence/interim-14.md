@@ -193,11 +193,30 @@ fictional receiver; no forced jobs or live server.
   `22a06578-a745-4a61-a530-eeee157cb903`. Verified the pending ID,
   periodic constraint and empty ledger. Reopened offline, went Home,
   rechecked no default network and no effect, then rebooted.
-  **Post-boot result pending:** adb returned and boot completed with the
-  user `RUNNING_LOCKED`, Wi-Fi off and no active default network.
-  After normal unlock, verify a higher boot count, no network
-  and no effects before restoring Wi-Fi without launching FreeFSM.
-  Check the original ID once and run `confirmed` as above.
+- **Post-boot, unassisted:** after operator unlock, verified the same
+  device and foreground user, increased boot count, both installed APK
+  hashes, no default network and an empty ledger. Restored Wi-Fi without
+  launching FreeFSM. No effect within the 180 s observation window.
+  JobScheduler showed connectivity satisfied but `TIMING_DELAY` and
+  `WITHIN_QUOTA` unsatisfied, with standby bucket `NEVER` and over
+  18 minutes until the earliest run. Continued observing without
+  intervention. At 91 s past that earliest time the ledger was still
+  empty and the job still not ready with both constraints unsatisfied.
+- **Post-boot, eligibility restored:** returned only the isolated scheduling
+  package to its pre-reboot `ACTIVE` standby bucket with
+  `am set-standby-bucket --user 0 org.freefsm.android.debug.scheduling active`.
+  Without launching the app or forcing a job, observed the original ID
+  within 32.81 s of that change; quota was satisfied and the next run
+  scheduled about 30 minutes out. Four seconds later `confirmed` passed
+  (1/1, 2.084 s): one matching effect and receipt, no pending edit and
+  one enqueued CONNECTED 30-minute request. This verifies automatic
+  reconciliation after restoring eligibility, **not** an unassisted
+  post-reboot pass on this Pixel. See [#30](30.md) for the separate
+  physical run on a different phone.
+
+Final device check: Wi-Fi on with an active default network, mobile data
+and airplane mode off, portrait lock 0, auto-rotate off, night mode on,
+stay-awake setting 7, native 1440×3040 and scheduling bucket `ACTIVE`.
 
 **Diagnostics.** Verified the installed isolated `83820f3` pair against
 the [#81 hashes](81.md#physical-d--2026-12-18). Offline, the remaining
