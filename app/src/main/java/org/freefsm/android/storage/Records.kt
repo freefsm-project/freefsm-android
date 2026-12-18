@@ -57,6 +57,8 @@ internal class LocalState(
     val receipts: List<CompletedReceipt>,
 )
 
+private const val OUTSTANDING = "state NOT IN ('CONFIRMED','CANCELLED')"
+
 private const val DESCENDANTS = """
     WITH RECURSIVE descendants(id) AS (
         SELECT id FROM Edit WHERE previous = :id
@@ -74,7 +76,7 @@ internal interface Records {
     """)
     fun latest(target: String): Edit?
     @Query("SELECT cursor FROM Checkpoint WHERE singleton = 1") fun cursor(): String?
-    @Query("SELECT * FROM Pending WHERE state NOT IN ('CONFIRMED','CANCELLED')") fun pending(): List<Pending>
+    @Query("SELECT * FROM Pending WHERE $OUTSTANDING") fun pending(): List<Pending>
     @Query("SELECT * FROM CompletedReceipt") fun receipts(): List<CompletedReceipt>
     @Insert fun insert(receipt: CompletedReceipt)
     @Upsert fun defer(window: RetryWindow)
@@ -86,15 +88,15 @@ internal interface Records {
             AND (previous IS NULL OR previous IN (SELECT id FROM Pending WHERE state = 'CONFIRMED'))))
     """)
     fun nextRetry(limit: Int): Long?
-    @Query("SELECT EXISTS(SELECT 1 FROM Pending WHERE state NOT IN ('CONFIRMED','CANCELLED'))")
-    fun hasOutstanding(): Boolean
+    @Query("SELECT DISTINCT state FROM Pending WHERE $OUTSTANDING")
+    fun outstandingStates(): List<SubmissionState>
     // Only trim evidence. The immutable operation and its submission state prevent replay.
     @Query("""
         DELETE FROM CompletedReceipt WHERE completedAtMillis < :cutoff
         AND id IN (SELECT id FROM Pending WHERE state = 'CONFIRMED')
         AND id NOT IN (
             WITH RECURSIVE needed(id) AS (
-                SELECT id FROM Pending WHERE state NOT IN ('CONFIRMED','CANCELLED')
+                SELECT id FROM Pending WHERE $OUTSTANDING
                 UNION
                 SELECT previous FROM Edit JOIN needed ON Edit.id = needed.id
                 WHERE previous IS NOT NULL
@@ -149,7 +151,7 @@ internal interface Records {
     // chain for outstanding edits and keep UUID/state independently of receipts.
     @Query("""
         DELETE FROM Edit WHERE target NOT IN (
-            SELECT target FROM Edit JOIN Pending USING(id) WHERE state NOT IN ('CONFIRMED','CANCELLED')
+            SELECT target FROM Edit JOIN Pending USING(id) WHERE $OUTSTANDING
         )
     """)
     fun clearCompletedOverlays()

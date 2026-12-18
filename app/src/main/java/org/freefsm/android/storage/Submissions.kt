@@ -56,7 +56,8 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
     private val records = database.records()
     private val policy = RetryPolicy()
     fun nextRetry() = records.nextRetry(AUTOMATIC_LIMIT)
-    fun hasOutstanding() = records.hasOutstanding()
+    fun outstandingStates() = records.outstandingStates()
+    fun hasOutstanding() = outstandingStates().isNotEmpty()
 
     // Foreground and WorkManager share the app process. A second store opening in that
     // process must not recover a live submission as if the process had died.
@@ -238,7 +239,7 @@ internal class Submissions(private val pairing: UUID, private val database: Pair
         } else {
             records.clearRetry(id)
         }
-        if (state == CONFIRMED) records.insert(CompletedReceipt(id, System.currentTimeMillis()))
+        if (state == CONFIRMED) records.insert(CompletedReceipt(id, clock()))
         if (state.stopsDescendants) records.blockDescendants(id)
     }
 }

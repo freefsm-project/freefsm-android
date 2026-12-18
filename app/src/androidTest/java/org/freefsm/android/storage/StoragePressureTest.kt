@@ -24,15 +24,15 @@ class StoragePressureTest {
             }
             override suspend fun check(id: UUID): Outcome = error("Already confirmed")
         }
-        val boundary = PairingStore.create(context, pairing, byteArrayOf(1)).use {
+        val completed = 1_700_000_000_000L
+        val boundary = completed + 7_776_000_000L
+        PairingStore.create(context, pairing, byteArrayOf(1)).use {
             it.replaceConfirmed(listOf(original), "cursor")
             assertEquals(WriteResult.Committed, it.save(id, it.text("Job").copy(content = "Saved")))
-            it.submissions.runOnce(receiver)
-            val receipt = it.read().receipts.single()
-            assertEquals(id, receipt.id)
-            receipt.completedAtMillis + 7_776_000_000L
+            it.submissions.runOnce(receiver, clock = { completed })
         }
         PairingStore.open(context, pairing).use {
+            assertEquals(CompletedReceipt(id, completed), it.read().receipts.single())
             it.pruneReceipts(boundary)
             assertEquals(id, it.read().receipts.single().id)
             it.pruneReceipts(boundary + 1)
