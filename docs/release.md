@@ -1,6 +1,11 @@
 # APK distribution
 
-**Blocked pending custody and device evidence.** See [#80 evidence](evidence/80.md).
+**Blocked pending custody and device evidence.** The operator reported
+[signing wizard completion](evidence/80.md). Do not repeat setup or regenerate
+the key. The independently reviewed public certificate SHA-256, confirmation
+of the UTC drill date and result, and explicit custodian approval are still
+pending. Publication is not authorized.
+
 The official channel is [FreeFSM Android Releases](https://github.com/freefsm-project/freefsm-android/releases).
 Use **Pre-release** for installation and upgrade trials. Stable publication
 requires [final certification](https://github.com/freefsm-project/freefsm-android/issues/84).
@@ -11,7 +16,7 @@ The FreeFSM project owns one dedicated, long-lived production signing key.
 The human leading the [project map](https://github.com/freefsm-project/freefsm-android/issues/7#issuecomment-6132451392)
 is its initial custodian. The custodian must:
 
-1. Provision the key on a protected signing station, separate from developer
+1. Maintain the key on a protected signing station, separate from developer
    and CI machines. Use a dedicated encrypted keystore outside source and
    build trees. Restrict access to named release custodians with individual
    accounts and MFA; keep credentials separately in the project vault.
