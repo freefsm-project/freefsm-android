@@ -69,6 +69,9 @@ internal class PairingStore private constructor(
             }
             savePending(id, change.content.encodeToByteArray(throwOnInvalidSequence = true))
             records.insert(Edit(id, change.target, change.revision, change.previous, change.content))
+            if (change.previous != null && records.state(change.previous).stopsDescendants) {
+                records.transition(id, SubmissionState.PENDING, SubmissionState.BLOCKED_UNSENT)
+            }
             beforeCommit()
             WriteResult.Committed
         }.also { if (it == WriteResult.Committed) sync.saved(secrets.pairing) }
