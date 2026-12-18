@@ -52,10 +52,9 @@ passed offline. The emulator variants used separate output trees.
 | `.records` | `9f83fbc146a8781e19b29d2085acccf17cd0692a8818cb6a815e84b36b981be2` | `7579555911f13ed3318a4fee55630a07de4ab31f526e539bd296b04a91fb17cf` |
 | `.scheduling` | `657c3c211c0caaedfe9adeefb47241570b6efda6fa55ab582fd01f0ab9b3b37f` | `3ed6874f6a73e7b942e47267eab20b9191d761ee5935ececbb6d688da2c6ec26` |
 
-No physical checks were run for this revision. The earlier #26 and #30
-device evidence applies to the builds recorded there. Recheck the populated
-migration and scheduling changes (including delayed safe lookup and mixed
-Sync status) on a Google-free phone before claiming physical coverage here.
+No physical checks were run for those interim APKs. The earlier #26 and #30
+device evidence applies to the builds recorded there. See the later
+[physical recheck](#physical-d-recheck) for coverage on `83820f3`.
 
 ## Observed on Google-free AOSP x86_64
 
@@ -153,4 +152,26 @@ read-only large streams, cancellation, unavailable handlers and revocation
 of new stream opens after clearing all passed. Clearing and reopening left
 an encrypted pending edit, its bytes, cursor, predecessor and completed
 receipt intact. Targeted history JVM tests and lint passed. No new physical
-diagnostics or split-screen checks were performed.
+diagnostics or split-screen checks were performed on those builds.
+
+## Physical D recheck
+
+2026-12-18 · Pixel 4 XL, Android 12/API 31 `SQ1D.220205.003` with microG ·
+`83820f3`, 0.1.0 (1), isolated `org.freefsm.android.debug.pixelcheck83820f3`.
+Same [app and instrumentation hashes as #81](81.md#physical-d--2026-12-18).
+This counts for D; clean Google-free AOSP coverage remains independently
+required. All receivers and edits were fictional.
+
+| Instrumentation | Observed |
+| --- | --- |
+| `PairingStoreTest.versionThreeKeepsReceiptsAndReconcilesInterruptedWorkBeforeReplay` | 1/1, 29.805 s. Populated encrypted v3→v4 migration matched the expectations above across reopen, including two lookups and only one safe send. |
+| `SyncTriggerTest` | 5/5, 106.451 s. Launch, durable save, Sync now, exhausted edit recovery, review-only versus mixed status and automatic retries passed. Safe lookup set a deadline at least 15 s out; the original edit retried once with one receipt and no remaining deadline. |
+| `RetryQueueTest` | 3/3, 14.080 s. Controlled clocks verified delayed lookup, throttle and retry budget across exhaustion. |
+| `DiagnosticExportTest.mixedReportKeepsItsOriginalEventsAndRegionThroughExport` | 1/1, 2.960 s. In-memory export preserved event order, multiplicity and original formatting region. |
+
+Launch coverage does not exercise foreground reconnection or reboot.
+Those scenarios require connectivity changes or restart. Split-screen
+automation uses Settings and rotation overrides. These were skipped, as
+were diagnostics scenarios that clear history or access shared storage,
+and real picker/chooser checks. The migration fixture is not an offline
+upgrade from a signed prerelease.
