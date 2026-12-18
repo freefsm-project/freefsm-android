@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
@@ -67,7 +68,10 @@ class RegionalEntryTest {
         compose.onNodeWithText("1,234.50").assertIsDisplayed()
         compose.onNodeWithText("Enter a number like 12,5 without grouping separators.").assertIsDisplayed()
         compose.onNodeWithText(label).performTextReplacement("9007199254740993,1")
-        compose.onNodeWithText("9.007.199.254.740.993,10 USD").assertIsDisplayed()
+        // The corrected amount replaces the supporting error on a subsequent layout.
+        val total = compose.onNodeWithText("9.007.199.254.740.993,10 USD")
+        compose.waitUntil(5_000) { total.isDisplayed() }
+        total.assertIsDisplayed()
         compose.onNodeWithText("Enter a number", substring = true).assertDoesNotExist()
     }
 }

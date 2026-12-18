@@ -1,6 +1,10 @@
 # Launch evidence — [#15](https://github.com/freefsm-project/freefsm-android/issues/15)
 
-## Android 12 minimum — current build
+The manifest observations below apply to the recorded builds. The current
+app declares `INTERNET` and `ACCESS_NETWORK_STATE`; unpaired launch still
+works offline. See the [interim checks](evidence/interim-14.md).
+
+## Android 12 minimum
 
 2026-12-17 · debug 0.1.0 (1), `org.freefsm.android.debug` · unpaired, local
 launch (no server). APK SHA-256 by run:

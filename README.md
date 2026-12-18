@@ -75,3 +75,25 @@ in place. Use a fresh AVD or clean test device for another run. Record the
 build hash, OS/image and outcome without serials or account data.
 
 See [launch evidence](docs/launch-evidence.md) for current coverage.
+
+### Early acceptance checks
+
+Build the default pair with
+`./gradlew --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest`.
+Run each mode on its own fresh, unlocked English AOSP emulator (API 31 or 37,
+user 0, no accounts) with `ANDROID_SERIAL` set to that emulator:
+
+```sh
+python3 -u scripts/check-early.py ui
+python3 -u scripts/check-early.py regional
+python3 -u scripts/check-early.py split
+python3 -u scripts/check-early.py history
+```
+
+`ui` checks launch, navigation, forms, presentation and offline diagnostics,
+including the system picker and chooser. Use `diagnostics` for just the
+offline diagnostics portion. `regional` changes keyboard, clock
+and time-zone settings. `split` needs Pillow and the stock 1080×2400 phone
+layout with three-button navigation; it rotates, resizes and runs alongside
+Settings. `history` seeds and clears an oversized fictional diagnostic log.
+Discard the emulator after each mode. See [interim evidence](docs/evidence/interim-14.md).
