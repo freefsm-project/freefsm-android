@@ -29,12 +29,21 @@ profile() {
     [[ $(device shell am get-current-user) == "$user" &&
        $(device shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]]
 }
-if [[ $phase == emulator ]]; then
-    deadline=$((SECONDS + 60))
-    until profile; do
-        (( SECONDS < deadline )) || exit 1
+wait_for_emulator_user() {
+    local deadline=$((SECONDS + 60))
+    while (( SECONDS < deadline )); do
+        [[ $(timeout 5 adb -s "$ANDROID_SERIAL" shell am get-current-user) == "$user" ]] ||
+            { echo "Unexpected foreground user" >&2; return 1; }
+        if [[ $(timeout 5 adb -s "$ANDROID_SERIAL" shell am get-started-user-state "$user") == RUNNING_UNLOCKED ]]; then
+            return 0
+        fi
         sleep 1
     done
+    echo "Emulator user did not unlock in time" >&2
+    return 1
+}
+if [[ $phase == emulator ]]; then
+    wait_for_emulator_user
 fi
 profile
 device shell getprop ro.build.fingerprint
@@ -156,6 +165,7 @@ if [[ $phase == prepare || $phase == emulator ]]; then
         sleep 2
     done
     device shell wm dismiss-keyguard
+    wait_for_emulator_user
     echo "Boot changed; checking background reconciliation"
     reconnect
 fi
