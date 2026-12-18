@@ -115,8 +115,11 @@ only for the first prerelease. Record hashes as 64 lowercase hex digits.
    This also requires a code above the baseline. The two-argument check only
    verifies signing, package and SDK/build constraints. Retain the verified
    download and record for the next in-place upgrade.
-3. Repeat on clean AOSP API 31 and latest stable emulators and a physical
-   Google-free phone. Confirm no Google account, Play Services or microG.
+3. Follow the [device checks](../README.md#device-checks) for all three trials:
+   clean Google-free AOSP emulators at API 31 and latest stable (E), and
+   any supported physical phone (D), including a Pixel 4 XL with microG.
+   Every workflow must work without Google Play Services, a Google account,
+   Firebase or microG. A Google-free phone is optional; both E runs are required.
    Transfer the verified bytes unchanged, open in Files, allow this source
    if required, confirm Android's install prompt and revoke that permission
    afterwards. Launch and verify FreeFSM appears. Repeat with a higher-code
