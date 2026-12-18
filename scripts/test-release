@@ -8,17 +8,23 @@ unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
 apk=$tmp/test.apk
 tools=$ANDROID_HOME/build-tools/37.0.0
 
-"$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -validity 1 -alias disposable \
-    -dname 'CN=Disposable local test only' -keystore "$tmp/test.p12" -storepass testonly
+for key in test replacement; do
+    "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -validity 1 -alias disposable \
+        -dname 'CN=Disposable local test only' -keystore "$tmp/$key.p12" -storepass testonly
+done
+sign() {
+    "$tools/apksigner" sign --ks "$tmp/$1.p12" --ks-pass pass:testonly \
+        --v4-signing-enabled false --out "$3" "$2"
+}
+digest() { sha256sum < "$1" | cut -d' ' -f1; }
 "$tools/zipalign" -c -P 16 4 "$unsigned"
-"$tools/apksigner" sign --ks "$tmp/test.p12" --ks-pass pass:testonly \
-    --v4-signing-enabled false --out "$apk" "$unsigned"
+sign test "$unsigned" "$apk"
 pin=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/test.p12" \
     -storepass testonly -alias disposable | sha256sum | cut -d' ' -f1)
 scripts/check-release "$apk" "$pin"
 
 reject() {
-    if scripts/check-release "$1" "$2" >"$tmp/log" 2>&1; then
+    if scripts/check-release "$1" "$2" "${@:4}" >"$tmp/log" 2>&1; then
         echo "Unexpected acceptance: $3" >&2
         exit 1
     fi
@@ -26,5 +32,29 @@ reject() {
 }
 reject "$apk" "$(printf '%064d' 0)" "wrong certificate"
 reject "$unsigned" "$pin" "unsigned release"
+
+# Manifest-only upgrade fixture; never installed or distributed.
+cat > "$tmp/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.freefsm.android"
+    android:versionCode="2" android:versionName="trial.2">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="37"/>
+    <application android:hasCode="false"/>
+</manifest>
+XML
+"$tools/aapt2" link -I "$ANDROID_HOME/platforms/android-37.2/android.jar" \
+    --manifest "$tmp/AndroidManifest.xml" -o "$tmp/trial.apk"
+next=$tmp/next.apk
+other=$tmp/other.apk
+sign test "$tmp/trial.apk" "$next"
+sign replacement "$tmp/trial.apk" "$other"
+hash=$(digest "$next")
+scripts/check-release "$next" "$pin" 2 trial.2 "$hash" 1
+reject "$other" "$pin" "replacement signer" 2 trial.2 "$(digest "$other")" 1
+reject "$next" "$pin" "wrong version code" 3 trial.2 "$hash" 1
+reject "$next" "$pin" "wrong version name" 2 trial.3 "$hash" 1
+reject "$next" "$pin" "wrong download" 2 trial.2 "$(digest "$apk")" 1
+reject "$next" "$pin" "unchanged code" 2 trial.2 "$hash" 2
+reject "$next" "$pin" "downgrade" 2 trial.2 "$hash" 3
+reject "$next" "$pin" "invalid baseline" 2 trial.2 "$hash" -1
 printf 'corrupt' | dd of="$apk" bs=1 seek=100 conv=notrunc status=none
 reject "$apk" "$pin" "modified signed bytes"

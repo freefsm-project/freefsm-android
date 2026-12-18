@@ -1,17 +1,19 @@
 # FreeFSM Android
 
-The first native slice is an unpaired Kotlin/Compose launch screen. It needs
-no account, server, network permission or Google runtime services.
+The unpaired Kotlin/Compose launch screen works offline without an account,
+server or Google runtime services. The app declares `INTERNET` and
+`ACCESS_NETWORK_STATE` for network access and connectivity checks.
 
 ## Build and inspect
 
 Use JDK 21, Bash, `sha256sum` and the Android SDK. Set `JAVA_HOME` and
-`ANDROID_HOME`, put `platform-tools` on `PATH` and install `platform-tools`,
+`ANDROID_HOME` and install `platform-tools`,
 `platforms;android-37.2` and `build-tools;37.0.0` with SDK Manager. Review the
 SDK license prompts locally. The Gradle wrapper downloads the pinned Gradle
 distribution; the first build needs network access for build dependencies.
 
 ```sh
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 scripts/check-launch
 ```
 

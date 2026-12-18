@@ -68,6 +68,12 @@ Stop on any failure. Compare printed version and code with the approved
 record and verify the prior official APK with the same pin. For the first
 prerelease use the custody record alone. Never modify a signed APK.
 
+Keep a prerelease handoff record: approved commit/tag, version code and name,
+unsigned build SHA-256, approved signed SHA-256, independently trusted public
+certificate pin, prior official baseline (release URL, hash and highest code),
+and the fresh download URL, digest and comparison result. Use prior code `0`
+only for the first prerelease. Record hashes as 64 lowercase hex digits.
+
 ## Distribution and installation trial
 
 1. Verify `gh repo view --json nameWithOwner` returns `freefsm-project/freefsm-android`.
@@ -77,10 +83,12 @@ prerelease use the custody record alone. Never modify a signed APK.
    tested server/API versions, required capabilities/server upgrades and
    supported forward app upgrade paths. Identify untested combinations and
    limitations explicitly. Obtain custodian approval before publishing.
-2. Download from that prerelease page to a fresh location. Re-run
-   `scripts/check-release "$apk" "$PIN"` there. Match the file hash to the
-   approved signed output and the version to the tag. Retain this baseline
-   for the next in-place upgrade.
+2. Download from that prerelease page to a fresh location. For a strict
+   comparison use the approved record, **not** values read from the download:
+   `scripts/check-release "$download" "$PIN" "$code" "$name" "$signed_sha256" "$prior_code"`.
+   This also requires a code above the baseline. The two-argument check only
+   verifies signing, package and SDK/build constraints. Retain the verified
+   download and record for the next in-place upgrade.
 3. Repeat on clean AOSP API 31 and latest stable emulators and a physical
    Google-free phone. Confirm no Google account, Play Services or microG.
    Transfer the verified bytes unchanged, open in Files, allow this source
