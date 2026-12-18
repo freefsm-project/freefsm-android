@@ -10,7 +10,9 @@ import java.time.format.DateTimeParseException
 
 enum class Failure { Connection, Authorization, Sync, Transfer, Migration }
 
-data class Diagnostic(val time: Instant, val failure: Failure, val retries: Int)
+data class Diagnostic(val time: Instant, val failure: Failure, val retries: Int) {
+    internal val canonicalLine = "$time $failure $retries"
+}
 
 // Closed input vocabulary: no throwable, payload or identifier. There is no verified
 // opaque request reference in a published field API contract yet.
@@ -44,7 +46,7 @@ class DiagnosticHistory(directory: File, private val clock: Clock = Clock.system
         var bytes = 0L
         // Canonical lines are ASCII with one LF. Keep a contiguous newest suffix.
         val retained = events.takeLastWhile {
-            val size = it.line().length + 1
+            val size = it.canonicalLine.length + 1
             if (bytes + size > 5_000_000) false else {
                 bytes += size
                 true
@@ -56,7 +58,11 @@ class DiagnosticHistory(directory: File, private val clock: Clock = Clock.system
 
     private fun load(): List<Diagnostic> =
         if (!file.exists()) emptyList() else file.useLines { lines ->
+            var previous: Diagnostic? = null
             lines.mapNotNull { line ->
+                // Reuse only a fully validated canonical event, once per occurrence.
+                if (line == previous?.canonicalLine) return@mapNotNull previous
+                previous = null
                 val fields = line.split(' ', limit = 4)
                 if (fields.size != 3) return@mapNotNull null
                 val time = try {
@@ -66,16 +72,16 @@ class DiagnosticHistory(directory: File, private val clock: Clock = Clock.system
                 }
                 val failure = Failure.entries.find { it.name == fields[1] } ?: return@mapNotNull null
                 val retries = fields[2].toIntOrNull() ?: return@mapNotNull null
-                Diagnostic(time, failure, retries).takeIf { retries >= 0 && it.line() == line }
+                Diagnostic(time, failure, retries)
+                    .takeIf { retries >= 0 && it.canonicalLine == line }
+                    .also { previous = it }
             }.toList()
         }
-
-    private fun Diagnostic.line() = "$time $failure $retries"
 
     private fun save(events: List<Diagnostic>) {
         try {
             temp.bufferedWriter().use { writer ->
-                events.forEach { writer.appendLine(it.line()) }
+                events.forEach { writer.appendLine(it.canonicalLine) }
             }
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
         } finally {

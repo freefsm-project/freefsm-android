@@ -44,6 +44,19 @@ class DiagnosticHistoryTest {
     }
 
     @Test
+    fun repeatedEventsKeepMultiplicityButNeverAdmitNoncanonicalNeighbors() {
+        val file = folder.newFile("diagnostics")
+        val sync = "$now Sync 2\n"
+        val other = "$now Authorization 3\n"
+        file.writeText(sync.repeat(2) + "$now Sync 02\n".repeat(2) + "$now Sync 2 private\n" +
+            other.repeat(2) + sync)
+        val a = Diagnostic(now, Failure.Sync, 2)
+        val b = Diagnostic(now, Failure.Authorization, 3)
+        assertEquals(listOf(a, b, b, a, a), history().recent())
+        assertEquals(sync.repeat(2) + other.repeat(2) + sync, file.readText())
+    }
+
+    @Test
     fun reopeningOnlyExposesStructuredFailuresEvenWithContaminatedHistory() {
         val file = folder.newFile("diagnostics")
         val forbidden = listOf(

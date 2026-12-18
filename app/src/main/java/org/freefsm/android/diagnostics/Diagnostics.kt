@@ -158,7 +158,7 @@ internal fun DiagnosticsButton() {
                                 }
                             }
                         }
-                        items(current.report.rows) { Text(it) }
+                        items(current.report.rows) { Text(it.value) }
                     }
                 }
             }
